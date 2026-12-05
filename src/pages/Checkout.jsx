@@ -9,7 +9,9 @@ import {
   PERU_DEPARTMENTS,
   calculateShippingCost
 } from '../data/peruLocations'
-import { validatePromotionCode } from '../services/promotionsService'
+import { validatePromotionCode, DEFAULT_PROMOTIONS } from '../services/promotionsService'
+import { DEFAULT_SHIPPING_CONFIG } from '../services/shippingService'
+import { loadRemoteData } from '../services/remoteData'
 import {
   getClientProfile,
   addClientAddress,
@@ -89,6 +91,23 @@ function Checkout({ cart, clearCart }) {
   const [promoCodeInput, setPromoCodeInput] = useState('')
   const [appliedPromo, setAppliedPromo] = useState(null)
   const [promoFeedback, setPromoFeedback] = useState(null)
+  const [, setShippingRevision] = useState(0)
+
+  useEffect(() => {
+    const handleShippingUpdate = () => setShippingRevision((r) => r + 1)
+    window.addEventListener('platino_shipping_updated', handleShippingUpdate)
+    window.addEventListener('platino_promotions_updated', handleShippingUpdate)
+    loadRemoteData('shipping_config', DEFAULT_SHIPPING_CONFIG)
+      .then(() => setShippingRevision((r) => r + 1))
+      .catch(() => {})
+    loadRemoteData('promotions', DEFAULT_PROMOTIONS)
+      .then(() => setShippingRevision((r) => r + 1))
+      .catch(() => {})
+    return () => {
+      window.removeEventListener('platino_shipping_updated', handleShippingUpdate)
+      window.removeEventListener('platino_promotions_updated', handleShippingUpdate)
+    }
+  }, [])
 
   const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0)
   const totalQuantity = cart.reduce((sum, item) => sum + item.quantity, 0)
@@ -221,23 +240,55 @@ function Checkout({ cart, clearCart }) {
       paymentMethod,
       items: cart.map((item) => {
         const isGem = isItemGemstone(item);
+        const rawSize = isGem ? null : (item.selectedSize || item.size || 'Estándar');
+        const needsAdvice = isGem
+          ? false
+          : Boolean(
+              item.needsSizeAdvice ||
+              item.knowsSize === false ||
+              (typeof rawSize === 'string' && rawSize.toLowerCase().includes('asesor'))
+            );
+        const knowsSize = isGem
+          ? null
+          : typeof item.knowsSize === 'boolean'
+            ? item.knowsSize
+            : !needsAdvice;
+        const resolvedGemstone = isGem
+          ? (item.gemstone || item.name || 'Gema Certificada')
+          : (item.selectedGemstone || item.gemstone || item.gem || null);
+        const resolvedShape = item.shape || item.selectedShape || item.selectedGemShape || null;
+        const resolvedPresentation = isGem ? null : (item.selectedPresentation || item.presentation || null);
+        const resolvedEngraving = isGem
+          ? null
+          : (item.engraving ||
+            (item.hasEngraving && item.engravingText
+              ? `${item.engravingText} (${item.engravingStyle === 'cursiva' ? 'Cursiva Romántica' : 'Mayúsculas Clásicas'})`
+              : item.hasEngraving
+                ? 'Sí solicita (A coordinar)'
+                : null));
         return {
           id: item.id,
           name: item.name,
           isGemstone: isGem,
           metal: isGem ? null : (item.selectedMetal || (typeof item.metal === 'string' ? item.metal : item.metal?.name) || 'Oro 18K Blanco'),
-          size: isGem ? null : (item.selectedSize || item.size || 'Estándar'),
-          gemstone: isGem ? (item.gemstone || item.name || 'Gema Certificada') : (item.selectedGemstone || item.gemstone || 'Diamante Natural'),
+          size: rawSize,
+          knowsSize,
+          needsSizeAdvice: needsAdvice,
+          gemstone: resolvedGemstone,
           carat: item.carat || null,
-          shape: item.shape || item.selectedShape || null,
+          shape: resolvedShape,
           certificate: item.certificate || null,
           certNumber: item.certNumber || null,
-          engraving: isGem ? null : (item.engraving || (item.hasEngraving && item.engravingText ? `${item.engravingText} (${item.engravingStyle === 'cursiva' ? 'Cursiva Romántica' : 'Mayúsculas Clásicas'})` : null)),
-          needsSizeAdvice: isGem ? false : Boolean(item.needsSizeAdvice || (typeof item.size === 'string' && item.size.toLowerCase().includes('asesor')) || (typeof item.selectedSize === 'string' && item.selectedSize.toLowerCase().includes('asesor'))),
+          hasEngraving: Boolean(resolvedEngraving),
+          engraving: resolvedEngraving,
+          presentation: resolvedPresentation,
+          selectedPresentation: resolvedPresentation,
+          presentationPrice: isGem ? 0 : Number(item.presentationPrice || 0),
           stockUnits: item.stockUnits,
           deliveryDays: item.deliveryDays || 2,
           estimatedDeliveryDate: item.estimatedDeliveryDate || '',
           platinoCarePlan: item.platinoCarePlan || 'cortesia',
+          platinoCareTitle: item.platinoCareTitle || (item.platinoCarePlan === 'plus' ? 'Platino Care + (Premium)' : 'Platino Care Cortesía'),
           price: item.price,
           quantity: item.quantity,
           image: item.image || (item.images && item.images[0]) || '/images/secret-garden-white.jpg',
@@ -737,7 +788,7 @@ function Checkout({ cart, clearCart }) {
           <aside className="checkout-payment-note" aria-label="Instrucciones de pago">
             <i className="bi bi-info-circle-fill" aria-hidden="true" />
             <div>
-              <strong>Instrucciones de Pago (BCP):</strong>
+              <strong>Instrucciones de Pago:</strong>
               <p>
                 Una vez confirmado tu pedido, te enviaremos los datos de nuestras cuentas bancarias por WhatsApp para que puedas realizar el pago.
               </p>

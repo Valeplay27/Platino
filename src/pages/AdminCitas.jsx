@@ -113,8 +113,250 @@ import {
 import { getLastViewedProduct } from "../services/recentProducts";
 import { apiGet } from "../services/apiClient";
 import { loadRemoteData, updateRemoteCache } from "../services/remoteData";
+import { isItemGemstone } from "../services/gemstonesService";
 import "../../styles/citas.css";
 import "../../styles/orders.css";
+
+const renderOrderItemCompleteSpecs = (it, { compact = false } = {}) => {
+  if (!it) return null;
+  const isGem = isItemGemstone(it);
+  const rawSize = String(it.size || it.selectedSize || "").trim();
+  const isAccessoryItem =
+    !isGem &&
+    (!rawSize || rawSize === "undefined") &&
+    !it.needsSizeAdvice &&
+    it.knowsSize === null;
+  const needsAdvice =
+    !isGem &&
+    Boolean(
+      it.needsSizeAdvice ||
+      it.knowsSize === false ||
+      rawSize.toLowerCase().includes("asesor")
+    );
+  const gemLabel = isGem
+    ? it.gemstone || it.name || "Gema Certificada"
+    : it.gemstone || it.selectedGemstone || it.gem || null;
+  const shapeLabel = it.shape || it.selectedShape || it.selectedGemShape || null;
+  const presentationLabel = isGem
+    ? null
+    : it.presentation || it.selectedPresentation || null;
+  const engravingLabel = isGem ? null : it.engraving || null;
+  const careLabel =
+    it.platinoCareTitle ||
+    (it.platinoCarePlan === "plus" ? "Platino Care + (Premium)" : null);
+
+  const badgeBase = {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "4px",
+    padding: compact ? "1px 6px" : "2px 8px",
+    borderRadius: "5px",
+    fontSize: compact ? "11px" : "11.5px",
+    fontWeight: "600",
+    lineHeight: "1.35",
+  };
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        gap: compact ? "5px" : "6px",
+        flexWrap: "wrap",
+        marginTop: compact ? "4px" : "6px",
+      }}
+    >
+      {/* 1. Metal o Gema Certificada */}
+      {isGem ? (
+        <span
+          style={{
+            ...badgeBase,
+            background: "#eff6ff",
+            border: "1px solid #bfdbfe",
+            color: "#1e40af",
+            fontWeight: "700",
+          }}
+        >
+          <i className="bi bi-gem"></i> Gema Certificada
+          {it.carat ? ` • ${it.carat} ct` : ""}
+        </span>
+      ) : (
+        it.metal && (
+          <span
+            style={{
+              ...badgeBase,
+              background: "#FDF9F2",
+              border: "1px solid #C6AC7F",
+              color: "#113B3A",
+              fontWeight: "700",
+            }}
+          >
+            <i className="bi bi-circle-half"></i> Metal: {it.metal}
+          </span>
+        )
+      )}
+
+      {/* 2. Gema / Pedrería y Corte */}
+      {!isGem && gemLabel && (
+        <span
+          style={{
+            ...badgeBase,
+            background: "#f0fdfa",
+            border: "1px solid #99f6e4",
+            color: "#0f766e",
+            fontWeight: "700",
+          }}
+        >
+          <i className="bi bi-gem"></i> Gema: {gemLabel}
+          {shapeLabel && !String(gemLabel).toLowerCase().includes(String(shapeLabel).toLowerCase())
+            ? ` (Corte ${shapeLabel})`
+            : ""}
+        </span>
+      )}
+
+      {shapeLabel && (isGem || !gemLabel) && (
+        <span
+          style={{
+            ...badgeBase,
+            background: "#f1f5f9",
+            border: "1px solid #cbd5e1",
+            color: "#334155",
+          }}
+        >
+          Corte: {shapeLabel}
+        </span>
+      )}
+
+      {isGem && (it.certificate || it.certNumber) && (
+        <span
+          style={{
+            ...badgeBase,
+            background: "#fefce8",
+            border: "1px solid #fde047",
+            color: "#854d0e",
+          }}
+        >
+          <i className="bi bi-patch-check-fill"></i> Cert: {it.certificate || "Oficial"}
+          {it.certNumber ? ` #${it.certNumber}` : ""}
+        </span>
+      )}
+
+      {/* 3. ¿Conocía la talla? + Talla seleccionada */}
+      {!isGem && !isAccessoryItem && (
+        needsAdvice ? (
+          <span
+            style={{
+              ...badgeBase,
+              background: "#fff7ed",
+              border: "1px solid #fdba74",
+              color: "#c2410c",
+              fontWeight: "700",
+            }}
+          >
+            <i className="bi bi-exclamation-triangle-fill"></i>
+            ¿Sabía la talla?: No (Solicita Asesoría WhatsApp)
+            {rawSize && !rawSize.toLowerCase().startsWith("asesor") ? ` — ${rawSize}` : ""}
+          </span>
+        ) : (
+          <span
+            style={{
+              ...badgeBase,
+              background: "#ecfdf5",
+              border: "1px solid #6ee7b7",
+              color: "#065f46",
+              fontWeight: "700",
+            }}
+          >
+            <i className="bi bi-check-circle-fill"></i>
+            ¿Sabía la talla?: Sí — {rawSize ? (rawSize.toLowerCase().includes("talla") ? rawSize : `Talla: ${rawSize}`) : "Estándar"}
+          </span>
+        )
+      )}
+
+      {/* 4. Grabado Personalizado */}
+      {!isGem && !compact && (
+        engravingLabel ? (
+          <span
+            style={{
+              ...badgeBase,
+              background: "#fef3c7",
+              border: "1px solid #fde68a",
+              color: "#92400e",
+              fontWeight: "700",
+            }}
+          >
+            <i className="bi bi-pen-fill"></i>
+            Grabado: «{engravingLabel}»
+          </span>
+        ) : (
+          <span
+            style={{
+              ...badgeBase,
+              background: "#f8fafc",
+              border: "1px solid #e2e8f0",
+              color: "#64748b",
+            }}
+          >
+            Grabado: No solicitó
+          </span>
+        )
+      )}
+      {!isGem && compact && engravingLabel && (
+        <span
+          style={{
+            ...badgeBase,
+            background: "#fef3c7",
+            border: "1px solid #fde68a",
+            color: "#92400e",
+            fontWeight: "700",
+          }}
+        >
+          <i className="bi bi-pen-fill"></i> Grabado: «{engravingLabel}»
+        </span>
+      )}
+
+      {/* 5. Estuche / Presentación */}
+      {!compact && presentationLabel && (
+        <span
+          style={{
+            ...badgeBase,
+            background: "#f5f3ff",
+            border: "1px solid #ddd6fe",
+            color: "#5b21b6",
+          }}
+        >
+          <i className="bi bi-box2-heart"></i> Estuche: {presentationLabel}
+        </span>
+      )}
+
+      {/* 6. Garantía Platino Care */}
+      {!compact && careLabel && (
+        <span
+          style={{
+            ...badgeBase,
+            background: "#f0fdf4",
+            border: "1px solid #bbf7d0",
+            color: "#166534",
+          }}
+        >
+          <i className="bi bi-shield-check"></i> {careLabel}
+        </span>
+      )}
+
+      {/* 7. Cantidad */}
+      <span
+        style={{
+          ...badgeBase,
+          background: "#f1f5f9",
+          border: "1px solid #cbd5e1",
+          color: "#334155",
+          fontWeight: "700",
+        }}
+      >
+        Cant: {it.quantity || 1}
+      </span>
+    </div>
+  );
+};
 
 // Función para obtener la fecha mínima para bloqueo (1 día de anticipación a partir de mañana)
 const getMinBlockDateString = () => {
@@ -570,6 +812,7 @@ const RING_STYLE_OPTIONS_BY_SUBTYPE = {
   ],
   "anillo-promesa": [
     { id: "solitario", label: "Solitario" },
+    { id: "churumbela", label: "Churumbela" },
     { id: "pedreria-lateral", label: "Con Pedrería Lateral" },
     { id: "vintage", label: "Vintage" },
     { id: "gemas-naturales", label: "Con Gemas Naturales" },
@@ -953,6 +1196,9 @@ export default function AdminCitas() {
   const [formCategory, setFormCategory] = useState("anillo-compromiso");
   const [formSubtypeOptionId, setFormSubtypeOptionId] = useState("anillo-compromiso");
   const [formSubtype, setFormSubtype] = useState("anillo-compromiso");
+  const [formAdditionalCategories, setFormAdditionalCategories] = useState([]);
+  const [tempExtraGroup, setTempExtraGroup] = useState("");
+  const [tempExtraSubtypeId, setTempExtraSubtypeId] = useState("");
   const [formGender, setFormGender] = useState("mujer");
   const [formStyle, setFormStyle] = useState("solitario");
   const [formGem, setFormGem] = useState("diamante-natural");
@@ -1106,8 +1352,9 @@ export default function AdminCitas() {
   const [filterStatus, setFilterStatus] = useState("todos");
   const [searchQuery, setSearchQuery] = useState("");
 
-  // Estado para gestión de Bloqueos (exclusivamente Asesoría General)
+  // Estado para gestión de Bloqueos (Asesoría General y Cita con Gemólogo)
   const [blockSedeId, setBlockSedeId] = useState(sedesData[0].id);
+  const [blockServiceType, setBlockServiceType] = useState("asesoria");
   const [blockDate, setBlockDate] = useState(() => getMinBlockDateString("asesoria"));
   const [blockReason, setBlockReason] = useState("");
 
@@ -2312,25 +2559,33 @@ export default function AdminCitas() {
     }
   };
 
-  // Bloquear un slot específico para Asesoría General
+  // Bloquear un slot específico según servicio (Asesoría General o Gemólogo)
   const handleBlockSlot = (time) => {
-    const reason = blockReason.trim() || "No disponible para Asesoría General";
-    blockSlot(activeBlockSedeId, blockDate, time, reason, "asesoria");
+    const defaultReason =
+      blockServiceType === "gemologo"
+        ? "No disponible para Gemólogo"
+        : "No disponible para Asesoría General";
+    const reason = blockReason.trim() || defaultReason;
+    blockSlot(activeBlockSedeId, blockDate, time, reason, blockServiceType);
     setBlockReason("");
     loadData();
   };
 
-  // Bloquear día completo para Asesoría General
+  // Bloquear día completo según servicio
   const handleBlockFullDay = () => {
-    const reason = blockReason.trim() || "Sin asesoría este día / Cerrado";
-    blockSlot(activeBlockSedeId, blockDate, "FULL_DAY", reason, "asesoria");
+    const defaultReason =
+      blockServiceType === "gemologo"
+        ? "Sin atención de Gemólogo este día"
+        : "Sin asesoría este día / Cerrado";
+    const reason = blockReason.trim() || defaultReason;
+    blockSlot(activeBlockSedeId, blockDate, "FULL_DAY", reason, blockServiceType);
     setBlockReason("");
     loadData();
   };
 
-  // Desbloquear día completo para Asesoría General
+  // Desbloquear día completo según servicio
   const handleUnblockFullDay = () => {
-    unblockFullDay(activeBlockSedeId, blockDate, "asesoria");
+    unblockFullDay(activeBlockSedeId, blockDate, blockServiceType);
     loadData();
   };
 
@@ -2345,8 +2600,8 @@ export default function AdminCitas() {
     loadData();
   };
 
-  // Fecha mínima permitida para bloquear (1 día de anticipación a partir de mañana)
-  const minBlockDate = getMinBlockDateString("asesoria");
+  // Fecha mínima permitida para bloquear (3 días para gemólogo, 1 día para asesoría)
+  const minBlockDate = getMinBlockDateString(blockServiceType);
 
   // Handlers para gestión de Catálogo y Fotos
   const openCreateProductModal = (preselectedCategory = null) => {
@@ -2362,6 +2617,9 @@ export default function AdminCitas() {
     setFormSubtypeOptionId(defaultSubOpt.id);
     setFormCategory(defaultSubOpt.category);
     setFormSubtype(defaultSubOpt.subtype);
+    setFormAdditionalCategories([]);
+    setTempExtraGroup("");
+    setTempExtraSubtypeId("");
     setFormType(defaultSubOpt.type);
     setFormGender(defaultSubOpt.gender);
     setFormStyle(initialGroup === "anillos" ? "solitario" : "");
@@ -2457,6 +2715,21 @@ export default function AdminCitas() {
     setFormSubtypeOptionId(matchedSubOpt?.id || "anillo-compromiso");
     setFormCategory(prod.category || matchedSubOpt?.category || (group === "anillos" ? "anillo-compromiso" : group));
     setFormSubtype(prod.subtype || matchedSubOpt?.subtype || "");
+    if (Array.isArray(prod.additionalCategories) && prod.additionalCategories.length > 0) {
+      setFormAdditionalCategories(
+        prod.additionalCategories
+          .filter((item) => item && item.groupId && item.subtypeOptionId)
+          .map((item) => ({ groupId: item.groupId, subtypeOptionId: item.subtypeOptionId }))
+      );
+    } else if (prod.secondaryCategoryGroup && prod.secondarySubtypeOptionId) {
+      setFormAdditionalCategories([
+        { groupId: prod.secondaryCategoryGroup, subtypeOptionId: prod.secondarySubtypeOptionId },
+      ]);
+    } else {
+      setFormAdditionalCategories([]);
+    }
+    setTempExtraGroup("");
+    setTempExtraSubtypeId("");
     setFormGender(prod.gender || matchedSubOpt?.gender || "mujer");
     setFormStyle(prod.style || "");
     setFormGem(prod.gem || "");
@@ -3160,6 +3433,25 @@ export default function AdminCitas() {
 
     const activeGroupOpts = CATALOG_SUBTYPE_OPTIONS_BY_GROUP[formCategoryGroup] || [];
     const activeSubOpt = activeGroupOpts.find((o) => o.id === formSubtypeOptionId);
+    const resolvedAdditionalCategories = formAdditionalCategories
+      .filter((entry) => entry && entry.groupId && entry.subtypeOptionId && entry.subtypeOptionId !== formSubtypeOptionId)
+      .map((entry) => {
+        const opts = CATALOG_SUBTYPE_OPTIONS_BY_GROUP[entry.groupId] || [];
+        const opt = opts.find((o) => o.id === entry.subtypeOptionId);
+        if (!opt) return null;
+        return {
+          groupId: entry.groupId,
+          subtypeOptionId: opt.id,
+          category: opt.category,
+          subtype: opt.subtype,
+          label: opt.label,
+          menuPath: opt.menuPath,
+          extraCats: opt.extraCats || [],
+          gender: opt.gender,
+        };
+      })
+      .filter(Boolean);
+    const firstAdditional = resolvedAdditionalCategories[0] || null;
     const styleSlugMap = {
       solitario: "anillos-solitarios",
       "pedreria-lateral": "anillos-pedreria-lateral",
@@ -3182,6 +3474,14 @@ export default function AdminCitas() {
           formSubtype,
           formCategoryGroup,
           ...(activeSubOpt?.extraCats || []),
+          ...resolvedAdditionalCategories.flatMap((extra) => [
+            extra.category,
+            extra.subtype,
+            extra.groupId,
+            ...(extra.extraCats || []),
+            extra.gender === "kids" ? "kids" : "",
+            extra.gender === "kids" ? "bebes-kids" : "",
+          ]),
           formGender === "kids" ? "kids" : "",
           formGender === "kids" ? "bebes-kids" : "",
           formStyle && styleSlugMap[formStyle] ? styleSlugMap[formStyle] : "",
@@ -3200,6 +3500,19 @@ export default function AdminCitas() {
       category: formCategory,
       subtype: formSubtype,
       subtypeOptionId: formSubtypeOptionId,
+      additionalCategories: resolvedAdditionalCategories.map(({ groupId, subtypeOptionId, category, subtype, label, menuPath }) => ({
+        groupId,
+        subtypeOptionId,
+        category,
+        subtype,
+        label,
+        menuPath,
+      })),
+      secondaryCategoryGroup: firstAdditional?.groupId || "",
+      secondarySubtypeOptionId: firstAdditional?.subtypeOptionId || "",
+      secondaryCategory: firstAdditional?.category || "",
+      secondarySubtype: firstAdditional?.subtype || "",
+      secondaryMenuPath: firstAdditional?.menuPath || "",
       gender: formGender,
       style: formStyle,
       gem: formGem,
@@ -6893,9 +7206,15 @@ export default function AdminCitas() {
 
                         <td>
                           <div style={{ fontWeight: "600", fontSize: "14px" }}>
-                            <span style={{ color: "#137748", display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                              <i className="bi bi-heart-fill"></i> Asesoría General
-                            </span>
+                            {cita.serviceType === "gemologo" ? (
+                              <span style={{ color: "#8a6829", display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                                <i className="bi bi-gem"></i> Cita con Gemólogo
+                              </span>
+                            ) : (
+                              <span style={{ color: "#137748", display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                                <i className="bi bi-heart-fill"></i> Asesoría General
+                              </span>
+                            )}
                           </div>
                         </td>
 
@@ -7029,9 +7348,29 @@ export default function AdminCitas() {
 
                   <div className="form-field">
                     <label style={{ display: "block", fontSize: "13.5px", fontWeight: "600", color: "#1e2e26", marginBottom: "6px" }}>
+                      Tipo de Cita:
+                    </label>
+                    <select
+                      value={blockServiceType}
+                      onChange={(e) => {
+                        const nextType = e.target.value;
+                        setBlockServiceType(nextType);
+                        const nextMin = getMinBlockDateString(nextType);
+                        if (blockDate < nextMin) setBlockDate(nextMin);
+                      }}
+                      className="filter-select"
+                      style={{ width: "100%" }}
+                    >
+                      <option value="asesoria">💍 Asesoría General (1 día anticipación)</option>
+                      <option value="gemologo">💎 Cita con Gemólogo (3 días anticipación)</option>
+                    </select>
+                  </div>
+
+                  <div className="form-field">
+                    <label style={{ display: "block", fontSize: "13.5px", fontWeight: "600", color: "#1e2e26", marginBottom: "6px" }}>
                       Fecha:{" "}
                       <span style={{ fontWeight: "500", fontSize: "12px", color: "#55635b" }}>
-                        (Mín. 1 día de anticipación)
+                        (Mín. {blockServiceType === "gemologo" ? "3 días" : "1 día"} de anticipación)
                       </span>
                     </label>
                     <input
@@ -7045,9 +7384,13 @@ export default function AdminCitas() {
                   </div>
                 </div>
 
-                {/* Nota informativa de Asesoría General */}
-                <div style={{ background: "#fdf4ff", border: "1px solid #f5d0fe", borderRadius: "6px", padding: "11px 14px", marginBottom: "16px", fontSize: "12.5px", color: "#701a75", lineHeight: "1.5" }}>
-                  <i className="bi bi-clock-history"></i> <strong>Atención en Sede:</strong> Configuras turnos de Asesoría General para aros de compromiso y alta joyería en <strong>{sedesData.find((s) => s.id === activeBlockSedeId)?.name || effectiveUser?.sedeLabel}</strong> (reservas con mínimo 1 día de anticipación).
+                {/* Nota informativa */}
+                <div style={{ background: blockServiceType === "gemologo" ? "#fcf8ee" : "#fdf4ff", border: blockServiceType === "gemologo" ? "1px solid #e6d3a3" : "1px solid #f5d0fe", borderRadius: "6px", padding: "11px 14px", marginBottom: "16px", fontSize: "12.5px", color: blockServiceType === "gemologo" ? "#7a5b21" : "#701a75", lineHeight: "1.5" }}>
+                  <i className="bi bi-clock-history"></i>{" "}
+                  <strong>{blockServiceType === "gemologo" ? "Agenda del Gemólogo:" : "Atención en Sede:"}</strong>{" "}
+                  {blockServiceType === "gemologo"
+                    ? `Configuras turnos exclusivos para Cita con Gemólogo en ${sedesData.find((s) => s.id === activeBlockSedeId)?.name || effectiveUser?.sedeLabel} (reservas con mínimo 3 días de anticipación).`
+                    : `Configuras turnos de Asesoría General para aros de compromiso y alta joyería en ${sedesData.find((s) => s.id === activeBlockSedeId)?.name || effectiveUser?.sedeLabel} (reservas con mínimo 1 día de anticipación).`}
                 </div>
 
                 <div className="form-field" style={{ marginBottom: "18px" }}>
@@ -7069,7 +7412,8 @@ export default function AdminCitas() {
                     (b) =>
                       b.sedeId === activeBlockSedeId &&
                       b.date === blockDate &&
-                      b.time === "FULL_DAY"
+                      b.time === "FULL_DAY" &&
+                      (!b.serviceType || b.serviceType === "all" || b.serviceType === blockServiceType)
                   );
 
                   return (
@@ -7098,11 +7442,11 @@ export default function AdminCitas() {
 
                 {/* Grilla interactiva de horas para la sede y fecha seleccionada */}
                 <h4 style={{ margin: "24px 0 12px 0", fontSize: "15px", fontWeight: "700", color: "#1c2822" }}>
-                  Horarios del día ({blockDate}) — 💍 Asesoría General:
+                  Horarios del día ({blockDate}) — {blockServiceType === "gemologo" ? "💎 Cita con Gemólogo" : "💍 Asesoría General"}:
                 </h4>
                 <div className="admin-slots-grid">
                   {TIME_SLOTS.map((time) => {
-                    const statusCheck = isSlotBlocked(activeBlockSedeId, blockDate, time, "asesoria");
+                    const statusCheck = isSlotBlocked(activeBlockSedeId, blockDate, time, blockServiceType);
                     const isBlocked = statusCheck.blocked;
 
                     // Verificar si es un bloqueo manual de la lista aplicable
@@ -7110,7 +7454,8 @@ export default function AdminCitas() {
                       (b) =>
                         b.sedeId === activeBlockSedeId &&
                         b.date === blockDate &&
-                        (b.time === time || b.time === "FULL_DAY")
+                        (b.time === time || b.time === "FULL_DAY") &&
+                        (!b.serviceType || b.serviceType === "all" || b.serviceType === blockServiceType)
                     );
 
                     return (
@@ -7184,8 +7529,8 @@ export default function AdminCitas() {
                               <span style={{ fontWeight: "700", fontSize: "14.5px", color: "#15241e" }}>
                                 {sede?.name || block.sedeId}
                               </span>
-                              <span className="block-service-badge asesoria">
-                                💍 Asesoría General
+                              <span className={`block-service-badge ${block.serviceType === "gemologo" ? "gemologo" : "asesoria"}`}>
+                                {block.serviceType === "gemologo" ? "💎 Cita con Gemólogo" : "💍 Asesoría General"}
                               </span>
                             </div>
                             <div style={{ fontSize: "13px", color: "#4a5951", marginTop: "3px" }}>
@@ -9909,7 +10254,7 @@ export default function AdminCitas() {
                           </span>
                         </div>
                         <div style={{ fontSize: "12px", fontWeight: "700", color: "#113B3A", marginBottom: "8px", textAlign: "center" }}>
-                          CUADROS
+                          CHURUMBELAS
                         </div>
                         <div
                           style={{
@@ -11488,7 +11833,7 @@ export default function AdminCitas() {
                           </span>
                         </div>
                         <div style={{ fontSize: "12px", fontWeight: "700", color: "#113B3A", marginBottom: "8px", textAlign: "center" }}>
-                          CUADROS
+                          CHURUMBELAS
                         </div>
                         <div
                           style={{
@@ -12756,6 +13101,7 @@ export default function AdminCitas() {
                                 </span>
                               )}
                             </div>
+                            {mainProduct && renderOrderItemCompleteSpecs(mainProduct, { compact: true })}
                           </div>
                         </div>
 
@@ -13597,30 +13943,7 @@ export default function AdminCitas() {
                                 <strong style={{ fontSize: "14px", color: "#113B3A", display: "block" }}>
                                   {it.name}
                                 </strong>
-                                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", fontSize: "12px", color: "#475569", marginTop: "4px" }}>
-                                  {it.metal && (
-                                    <span style={{ background: "#FDF9F2", border: "1px solid #C6AC7F", color: "#113B3A", padding: "1px 7px", borderRadius: "4px", fontWeight: "700" }}>
-                                      {it.metal}
-                                    </span>
-                                  )}
-                                  {it.size && (
-                                    <span style={{ background: "#e2e8f0", padding: "1px 7px", borderRadius: "4px", fontWeight: "600" }}>
-                                      Talla: {it.size}
-                                    </span>
-                                  )}
-                                  {it.engraving && (
-                                    <span style={{ background: "#fef3c7", color: "#92400e", padding: "1px 7px", borderRadius: "4px", fontWeight: "700" }}>
-                                      <i className="bi bi-pen-fill" style={{ marginRight: "3px" }}></i>
-                                      Grabado: «{it.engraving}»
-                                    </span>
-                                  )}
-                                  {it.platinoCareTitle && (
-                                    <span style={{ background: "#f0fdf4", color: "#166534", border: "1px solid #bbf7d0", padding: "1px 7px", borderRadius: "4px", fontWeight: "600" }}>
-                                      <i className="bi bi-shield-check" style={{ marginRight: "3px" }}></i>
-                                      {it.platinoCareTitle}
-                                    </span>
-                                  )}
-                                </div>
+                                {renderOrderItemCompleteSpecs(it)}
                               </div>
                               <div style={{ textAlign: "right" }}>
                                 <span style={{ fontSize: "14.5px", fontWeight: "800", color: "#113B3A" }}>
@@ -13703,7 +14026,21 @@ export default function AdminCitas() {
                             {order.paymentMethod || "Pasarela Web"}
                           </span>
 
-                          {order.total && (
+                          {order.deliveryType === "envio_domicilio" && (
+                            <span style={{ color: Number(order.shippingCost) > 0 ? "#113B3A" : "#15803d", fontWeight: "700" }}>
+                              <i className="bi bi-truck" style={{ marginRight: "4px" }}></i>
+                              Envío: {Number(order.shippingCost) > 0 ? formatPrice(order.shippingCost) : "Gratis"}
+                            </span>
+                          )}
+
+                          {order.promoCode && Number(order.promoDiscount) > 0 && (
+                            <span style={{ color: "#166534", fontWeight: "700", background: "#f0fdf4", border: "1px solid #bbf7d0", padding: "2px 8px", borderRadius: "6px", fontSize: "11.5px" }}>
+                              <i className="bi bi-tag-fill" style={{ marginRight: "4px" }}></i>
+                              Cupón {order.promoCode}: -{formatPrice(order.promoDiscount)}
+                            </span>
+                          )}
+
+                          {order.total !== undefined && order.total !== null && (
                             <span style={{ fontWeight: "800", color: "#113B3A", fontSize: "13.5px" }}>
                               Total: {formatPrice(order.total)}
                             </span>
@@ -13926,7 +14263,25 @@ export default function AdminCitas() {
                             </span>
                             <div className="payment-client-row">
                               <div>
-                                <strong className="payment-client-name">{order.clientName}</strong>
+                                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                                  <strong className="payment-client-name" style={{ marginBottom: 0 }}>{order.clientName}</strong>
+                                  {order.clientDni && (
+                                    <span
+                                      style={{
+                                        background: "#f1f5f9",
+                                        color: "#334155",
+                                        border: "1px solid #cbd5e1",
+                                        padding: "1px 6px",
+                                        borderRadius: "4px",
+                                        fontSize: "11px",
+                                        fontWeight: "700",
+                                        fontFamily: "monospace",
+                                      }}
+                                    >
+                                      DNI: {order.clientDni}
+                                    </span>
+                                  )}
+                                </div>
                                 <span className="payment-client-detail">
                                   <i className="bi bi-envelope"></i>{order.clientEmail}
                                 </span>
@@ -13955,7 +14310,7 @@ export default function AdminCitas() {
                             </div>
                             <div className="payment-items-list">
                               {order.items.map((it, iIdx) => (
-                                <div key={iIdx} className="payment-item-row">
+                                <div key={iIdx} className="payment-item-row" style={{ alignItems: "flex-start" }}>
                                   <img
                                     src={it.image || "/images/secret-garden-white.jpg"}
                                     alt={it.name}
@@ -13964,15 +14319,13 @@ export default function AdminCitas() {
                                       e.currentTarget.src = "/images/secret-garden-white.jpg";
                                     }}
                                   />
-                                  <div className="payment-item-info">
+                                  <div className="payment-item-info" style={{ flex: 1 }}>
                                     <strong className="payment-item-title">
                                       {it.name}
                                     </strong>
-                                    <span className="payment-item-meta">
-                                      {it.metal || "Oro 18k"} • Cant: {it.quantity || 1}
-                                    </span>
+                                    {renderOrderItemCompleteSpecs(it)}
                                   </div>
-                                  <strong className="payment-item-price">
+                                  <strong className="payment-item-price" style={{ whiteSpace: "nowrap" }}>
                                     {formatPrice((it.price || 0) * (it.quantity || 1))}
                                   </strong>
                                 </div>
@@ -13983,6 +14336,30 @@ export default function AdminCitas() {
 
                         {/* Columna Derecha: Validación de Pago, Medio de Pago & Monto Total */}
                         <div className="payment-order-col-actions">
+                          {/* Desglose de Envío y Cupón */}
+                          {(order.deliveryType === "envio_domicilio" || (order.promoCode && Number(order.promoDiscount) > 0)) && (
+                            <div style={{ fontSize: "12px", color: "#475569", display: "flex", flexDirection: "column", gap: "4px", marginBottom: "8px", padding: "8px 10px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
+                              {order.subtotal !== undefined && (
+                                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                                  <span>Subtotal productos:</span>
+                                  <strong>{formatPrice(order.subtotal)}</strong>
+                                </div>
+                              )}
+                              {order.deliveryType === "envio_domicilio" && (
+                                <div style={{ display: "flex", justifyContent: "space-between", color: Number(order.shippingCost) > 0 ? "#0f2a24" : "#15803d" }}>
+                                  <span>Envío a domicilio{order.department ? ` (${order.department})` : ""}:</span>
+                                  <strong>{Number(order.shippingCost) > 0 ? formatPrice(order.shippingCost) : "Gratis"}</strong>
+                                </div>
+                              )}
+                              {order.promoCode && Number(order.promoDiscount) > 0 && (
+                                <div style={{ display: "flex", justifyContent: "space-between", color: "#166534" }}>
+                                  <span>Cupón ({order.promoCode}):</span>
+                                  <strong>-{formatPrice(order.promoDiscount)}</strong>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
                           {/* Monto Total de Ventas */}
                           <div className="payment-total-row">
                             <span className="payment-total-lbl">Total Ventas (Importe):</span>
@@ -14342,6 +14719,21 @@ export default function AdminCitas() {
                           <div style={{ fontSize: "11px", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.04em", fontWeight: "600" }}>
                             Subcategoría: <strong style={{ color: "#111827", textTransform: "none", fontSize: "12.5px" }}>{currentSubOpt?.label || formSubtype || "Anillo de Compromiso"}</strong>
                           </div>
+                          {formAdditionalCategories.length > 0 && (
+                            <div style={{ fontSize: "11px", color: "#0f766e", textTransform: "uppercase", letterSpacing: "0.04em", fontWeight: "700" }}>
+                              Categorías Adicionales ({formAdditionalCategories.length}):{" "}
+                              <strong style={{ color: "#113B3A", textTransform: "none", fontSize: "12px" }}>
+                                {formAdditionalCategories
+                                  .map((entry) => {
+                                    const opt = (CATALOG_SUBTYPE_OPTIONS_BY_GROUP[entry.groupId] || []).find(
+                                      (o) => o.id === entry.subtypeOptionId
+                                    );
+                                    return opt?.label || entry.subtypeOptionId;
+                                  })
+                                  .join(" • ")}
+                              </strong>
+                            </div>
+                          )}
                           <div style={{ fontSize: "11px", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.04em", fontWeight: "600" }}>
                             Nombre de la Joya: <strong style={{ color: "#113B3A", fontSize: "13.5px", textTransform: "none" }}>{formName || "Sin nombre asignado"}</strong>
                           </div>
@@ -14409,11 +14801,209 @@ export default function AdminCitas() {
                     })}
                   </div>
 
+                  {/* Categorías Adicionales (Opcional — permite agregar 2 o más categorías a la vez) */}
+                  <div
+                    style={{
+                      marginTop: "12px",
+                      padding: "12px 14px",
+                      background: "#fdfbf7",
+                      border: "1.5px dashed #d6c5a3",
+                      borderRadius: "10px",
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
+                      <span style={{ fontSize: "12px", fontWeight: "700", color: "#113B3A", display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                        <i className="bi bi-layers-half" style={{ color: "#c5a059" }}></i>
+                        <span>Categorías Adicionales (Opcional — agrega 2 o más categorías)</span>
+                      </span>
+                      {formAdditionalCategories.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setFormAdditionalCategories([])}
+                          style={{
+                            border: "1px solid #fecaca",
+                            background: "#fef2f2",
+                            color: "#b91c1c",
+                            borderRadius: "6px",
+                            padding: "2px 8px",
+                            fontSize: "11px",
+                            fontWeight: "700",
+                            cursor: "pointer",
+                          }}
+                        >
+                          <i className="bi bi-trash3" style={{ marginRight: "4px" }}></i>Quitar todas ({formAdditionalCategories.length})
+                        </button>
+                      )}
+                    </div>
+
+                    <div style={{ display: "grid", gridTemplateColumns: "minmax(180px, 1fr) minmax(200px, 1.3fr) auto", gap: "10px", alignItems: "end" }}>
+                      <div>
+                        <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "#475569", marginBottom: "4px" }}>
+                          Grupo de Categoría:
+                        </label>
+                        <select
+                          className="catalog-form-select"
+                          value={tempExtraGroup}
+                          onChange={(e) => {
+                            const nextGrp = e.target.value;
+                            setTempExtraGroup(nextGrp);
+                            if (!nextGrp) {
+                              setTempExtraSubtypeId("");
+                            } else {
+                              const alreadyPicked = new Set([
+                                formSubtypeOptionId,
+                                ...formAdditionalCategories.map((c) => c.subtypeOptionId),
+                              ]);
+                              const opts = (CATALOG_SUBTYPE_OPTIONS_BY_GROUP[nextGrp] || []).filter(
+                                (o) => !alreadyPicked.has(o.id)
+                              );
+                              setTempExtraSubtypeId(opts[0]?.id || "");
+                            }
+                          }}
+                          style={{ height: "36px", fontSize: "12.5px" }}
+                        >
+                          <option value="">— Elegir grupo —</option>
+                          {PRODUCT_CATEGORY_GROUPS.map(({ id, label }) => (
+                            <option key={id} value={id}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "#475569", marginBottom: "4px" }}>
+                          Subcategoría en la tienda:
+                        </label>
+                        <select
+                          className="catalog-form-select"
+                          value={tempExtraSubtypeId}
+                          disabled={!tempExtraGroup}
+                          onChange={(e) => setTempExtraSubtypeId(e.target.value)}
+                          style={{ height: "36px", fontSize: "12.5px", opacity: tempExtraGroup ? 1 : 0.6 }}
+                        >
+                          <option value="">— Selecciona una subcategoría —</option>
+                          {(CATALOG_SUBTYPE_OPTIONS_BY_GROUP[tempExtraGroup] || [])
+                            .filter(
+                              (o) =>
+                                o.id !== formSubtypeOptionId &&
+                                !formAdditionalCategories.some((c) => c.subtypeOptionId === o.id)
+                            )
+                            .map((sub) => (
+                              <option key={sub.id} value={sub.id}>
+                                {sub.label}
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={!tempExtraGroup || !tempExtraSubtypeId}
+                        onClick={() => {
+                          if (!tempExtraGroup || !tempExtraSubtypeId) return;
+                          if (
+                            tempExtraSubtypeId === formSubtypeOptionId ||
+                            formAdditionalCategories.some((c) => c.subtypeOptionId === tempExtraSubtypeId)
+                          ) {
+                            return;
+                          }
+                          setFormAdditionalCategories((prev) => [
+                            ...prev,
+                            { groupId: tempExtraGroup, subtypeOptionId: tempExtraSubtypeId },
+                          ]);
+                          setTempExtraGroup("");
+                          setTempExtraSubtypeId("");
+                        }}
+                        style={{
+                          height: "36px",
+                          padding: "0 14px",
+                          borderRadius: "8px",
+                          border: "none",
+                          background: tempExtraGroup && tempExtraSubtypeId ? "#113B3A" : "#cbd5e1",
+                          color: "#ffffff",
+                          fontSize: "12px",
+                          fontWeight: "700",
+                          cursor: tempExtraGroup && tempExtraSubtypeId ? "pointer" : "not-allowed",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        <i className="bi bi-plus-circle-fill"></i> Agregar
+                      </button>
+                    </div>
+
+                    {formAdditionalCategories.length > 0 && (
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "10px", paddingTop: "10px", borderTop: "1px dashed #e5dcc8" }}>
+                        {formAdditionalCategories.map((entry, idx) => {
+                          const opt = (CATALOG_SUBTYPE_OPTIONS_BY_GROUP[entry.groupId] || []).find(
+                            (o) => o.id === entry.subtypeOptionId
+                          );
+                          return (
+                            <span
+                              key={`${entry.groupId}-${entry.subtypeOptionId}`}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "6px",
+                                background: "#ffffff",
+                                border: "1px solid #c5a059",
+                                color: "#113B3A",
+                                borderRadius: "9999px",
+                                padding: "4px 10px 4px 12px",
+                                fontSize: "12px",
+                                fontWeight: "700",
+                                boxShadow: "0 1px 3px rgba(0,0,0,0.04)",
+                              }}
+                            >
+                              <span style={{ color: "#926d1c", fontSize: "10.5px", fontWeight: "800" }}>#{idx + 2}</span>
+                              <span>{opt?.label || entry.subtypeOptionId}</span>
+                              <button
+                                type="button"
+                                title="Quitar esta categoría"
+                                onClick={() =>
+                                  setFormAdditionalCategories((prev) =>
+                                    prev.filter((c) => c.subtypeOptionId !== entry.subtypeOptionId)
+                                  )
+                                }
+                                style={{
+                                  border: "none",
+                                  background: "#fef2f2",
+                                  color: "#dc2626",
+                                  width: "18px",
+                                  height: "18px",
+                                  borderRadius: "50%",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  cursor: "pointer",
+                                  fontSize: "11px",
+                                  padding: 0,
+                                }}
+                              >
+                                <i className="bi bi-x"></i>
+                              </button>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
                   {/* Indicador en vivo de dónde aparecerá la joya en el megamenú */}
                   {(() => {
                     const currentSubOpt = (CATALOG_SUBTYPE_OPTIONS_BY_GROUP[formCategoryGroup] || []).find(
                       (o) => o.id === formSubtypeOptionId
                     );
+                    const additionalSubOptPreviews = formAdditionalCategories
+                      .map((entry) =>
+                        (CATALOG_SUBTYPE_OPTIONS_BY_GROUP[entry.groupId] || []).find(
+                          (o) => o.id === entry.subtypeOptionId
+                        )
+                      )
+                      .filter(Boolean);
                     const styleOpts =
                       RING_STYLE_OPTIONS_BY_SUBTYPE[formSubtypeOptionId] ||
                       RING_STYLE_OPTIONS_BY_SUBTYPE[formSubtype] ||
@@ -14435,13 +15025,24 @@ export default function AdminCitas() {
                         }}
                       >
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
-                          <span style={{ fontSize: "12px", color: "#113B3A", fontWeight: "700" }}>
-                            <i className="bi bi-diagram-3-fill" style={{ marginRight: "6px", color: "#137748" }}></i>
-                            Ubicación en el Menú:{" "}
-                            <strong style={{ color: "#0d5c36" }}>
-                              {currentSubOpt?.menuPath || "CATÁLOGO GENERAL"}
-                            </strong>
-                          </span>
+                          <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                            <span style={{ fontSize: "12px", color: "#113B3A", fontWeight: "700" }}>
+                              <i className="bi bi-diagram-3-fill" style={{ marginRight: "6px", color: "#137748" }}></i>
+                              Ubicación 1 en el Menú:{" "}
+                              <strong style={{ color: "#0d5c36" }}>
+                                {currentSubOpt?.menuPath || "CATÁLOGO GENERAL"}
+                              </strong>
+                            </span>
+                            {additionalSubOptPreviews.map((extraOpt, idx) => (
+                              <span key={extraOpt.id} style={{ fontSize: "12px", color: "#113B3A", fontWeight: "700" }}>
+                                <i className="bi bi-layers-fill" style={{ marginRight: "6px", color: "#c5a059" }}></i>
+                                Ubicación {idx + 2} en el Menú:{" "}
+                                <strong style={{ color: "#926d1c" }}>
+                                  {extraOpt.menuPath}
+                                </strong>
+                              </span>
+                            ))}
+                          </div>
 
                           <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                             <span style={{ fontSize: "11.5px", color: "#4a5d53", fontWeight: "600" }}>Sección / Público:</span>
@@ -15375,7 +15976,7 @@ export default function AdminCitas() {
                                 <option value="radiante">Radiante</option>
                                 <option value="asscher">Asscher</option>
                                 <option value="baguette">Baguette</option>
-                                <option value="trillante">Trillante</option>
+                                <option value="trillante">Trilliant</option>
                               </select>
                             </div>
                           </div>
@@ -15668,7 +16269,7 @@ export default function AdminCitas() {
                                           <option value="radiante">Radiante</option>
                                           <option value="asscher">Asscher</option>
                                           <option value="baguette">Baguette</option>
-                                          <option value="trillante">Trillante</option>
+                                          <option value="trillante">Trilliant</option>
                                         </select>
                                       </div>
 

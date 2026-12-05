@@ -115,8 +115,8 @@ export const GEM_SHAPES_DATA = [
   },
   {
     id: "trillante",
-    name: "Trillante",
-    label: "Trillante",
+    name: "Trilliant",
+    label: "Trilliant",
     image: "",
     ratio: "1.00",
     desc: "Corte triangular brillante con destellos vivaces desde cada vértice.",

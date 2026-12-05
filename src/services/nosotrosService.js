@@ -48,7 +48,7 @@ export const DEFAULT_NOSOTROS_CONTENT = {
     desc: "Visítanos en nuestras sedes de Lima Centro y Miraflores o agenda una cita exclusiva con uno de nuestros asesores especialistas.",
     sedeLima: "Lima Centro: Jr. Huallaga 160, Stand 108",
     sedeMiraflores: "Miraflores: Av. José Larco 345, Oficina 402",
-    whatsapp: "+51 927 357 217",
+    whatsapp: "+51 927 943 262",
     telefono: "011 654 435",
     horario: "Lunes a Sábado: 10:00 am - 7:30 pm",
   },

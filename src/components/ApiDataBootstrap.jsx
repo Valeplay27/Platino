@@ -2,13 +2,15 @@ import { useEffect, useState } from "react";
 import { useAuth } from "../context/useAuth";
 import { loadRemoteData, clearRemoteCache } from "../services/remoteData";
 import { getCatalogProducts } from "../services/catalogService";
-import { DEFAULT_HOME_IMAGES, DEFAULT_ANNOUNCEMENT } from "../services/homeImagesService";
-import { getStoredGemstones, getStoredLaboratories } from "../services/gemstonesService";
+import { DEFAULT_HOME_IMAGES, DEFAULT_ANNOUNCEMENT, DEFAULT_PROMO_POPUP } from "../services/homeImagesService";
+import { getStoredGemstones, getStoredLaboratories, getStoredGemSubcategories } from "../services/gemstonesService";
 import { getAllStoredInventory } from "../services/inventoryService";
 import { DEFAULT_NOSOTROS_CONTENT } from "../services/nosotrosService";
 import { DEFAULT_EDUCACION_POSTS } from "../services/educacionService";
 import { DEFAULT_CATEGORY_MARGINS } from "../services/financeService";
 import { DEFAULT_PLATINO_CARE_CONFIG } from "../services/platinoCareService";
+import { DEFAULT_SHIPPING_CONFIG } from "../services/shippingService";
+import { DEFAULT_PROMOTIONS } from "../services/promotionsService";
 import { DEFAULT_FAQS } from "../services/faqsService";
 import { getPermissionsMatrix, getPermissionRequests } from "../services/permissionsService";
 import { migrateLegacyBrowserData } from "../services/legacyMigration";
@@ -19,16 +21,20 @@ const publicDefaults = {
   home_images: DEFAULT_HOME_IMAGES,
   announcement: DEFAULT_ANNOUNCEMENT,
   announcement_active: true,
+  promo_popup: DEFAULT_PROMO_POPUP,
   appointments: [],
   blocked_slots: [],
   gemstones: getStoredGemstones(),
   laboratories: getStoredLaboratories(),
+  gem_subcategories: getStoredGemSubcategories(),
   inventory: getAllStoredInventory(),
   nosotros: DEFAULT_NOSOTROS_CONTENT,
   educacion: DEFAULT_EDUCACION_POSTS,
   platino_faqs: DEFAULT_FAQS,
   finance: DEFAULT_CATEGORY_MARGINS,
   care_config: DEFAULT_PLATINO_CARE_CONFIG,
+  shipping_config: DEFAULT_SHIPPING_CONFIG,
+  promotions: DEFAULT_PROMOTIONS,
 };
 
 export default function ApiDataBootstrap({ children }) {

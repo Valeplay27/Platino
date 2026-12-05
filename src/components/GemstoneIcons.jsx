@@ -197,6 +197,7 @@ export function DiamondCutIcon({ shape = "redondo", size = 48, strokeWidth, clas
       );
 
     case "trillante":
+    case "trilliant":
       return (
         <svg {...commonProps}>
           <polygon points="50,14 88,78 12,78" strokeWidth="2" />

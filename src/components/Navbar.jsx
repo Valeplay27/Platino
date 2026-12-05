@@ -11,6 +11,7 @@ import { getAssetUrl } from "../utils/assetHelper";
 import UserMenuDropdown from "./UserMenuDropdown";
 import { DiamondCutIcon } from "./GemstoneIcons";
 import platinoLogoWordmark from "../assets/platino-peru-logo.png?inline";
+import gemlabLogoWordmark from "../assets/gemlab-logo.png?inline";
 import "../../styles/layout.css";
 
 const GEM_MENU_PALETTES = {
@@ -214,14 +215,29 @@ const Navbar = ({ cartCount = 0, onOpenCart }) => {
             </div>
           </div>
 
-          {/* Logo Center Oficial Platino Perú */}
-          <Link to="/" className="brand-logo" aria-label="Platino Perú Inicio">
-            <img
-              src={platinoLogoWordmark}
-              alt="Platino Perú"
-              className="brand-logo-wordmark"
-            />
-          </Link>
+          {/* Logo Center Oficial Platino Perú (o GemLab en el catálogo de gemas) */}
+          {(() => {
+            const isGemasCatalogRoute =
+              location.pathname === "/catalogo-gemas" || location.pathname === "/gemas";
+            return (
+              <Link
+                to={isGemasCatalogRoute ? "/catalogo-gemas" : "/"}
+                className="brand-logo"
+                aria-label={isGemasCatalogRoute ? "GemLab Catálogo de Gemas" : "Platino Perú Inicio"}
+              >
+                <img
+                  src={isGemasCatalogRoute ? gemlabLogoWordmark : platinoLogoWordmark}
+                  alt={isGemasCatalogRoute ? "GemLab" : "Platino Perú"}
+                  className="brand-logo-wordmark"
+                  style={
+                    isGemasCatalogRoute
+                      ? { maxHeight: "42px", width: "auto", objectFit: "contain" }
+                      : undefined
+                  }
+                />
+              </Link>
+            );
+          })()}
 
           {/* Línea vertical divisora para móvil según BOCETO 1 */}
           <div className="header-mobile-divider" aria-hidden="true"></div>
@@ -432,7 +448,7 @@ const Navbar = ({ cartCount = 0, onOpenCart }) => {
                           </Link>
                         </li>
                         <li>
-                          <Link to="/categoria/anillo-compromiso" onClick={handleNavClick}>
+                          <Link to="/categoria/anillo-compromiso" className="gem-menu-more" onClick={handleNavClick}>
                             VER TODOS
                           </Link>
                         </li>
@@ -531,43 +547,6 @@ const Navbar = ({ cartCount = 0, onOpenCart }) => {
                       </div>
 
                     </div>
-
-                    {/* Columna 5: BLOG (Fondo Suave Gris/Blanco) */}
-                    <div className="megamenu-col megamenu-col-blog">
-                      <h4 className="megamenu-col-title">BLOG</h4>
-                      <ul className="megamenu-links-list megamenu-blog-list">
-                        <li>
-                          <Link to="/educacion?post=diamante-natural-vs-lab-grown" onClick={handleNavClick}>
-                            DIAMANTE NATURAL VS LAB GROWN
-                          </Link>
-                        </li>
-                        <li>
-                          <Link to="/educacion?post=que-es-la-moissanita" onClick={handleNavClick}>
-                            ¿QUÉ ES LA MOISSANITA?
-                          </Link>
-                        </li>
-                        <li>
-                          <Link to="/educacion?post=correcto-cuidado-de-gemas" onClick={handleNavClick}>
-                            CORRECTO CUIDADO DE GEMAS
-                          </Link>
-                        </li>
-                        <li>
-                          <Link to="/educacion?post=tendencias-anillos-compromiso" onClick={handleNavClick}>
-                            TENDENCIAS EN A. COMPROMISO
-                          </Link>
-                        </li>
-                        <li>
-                          <Link to="/educacion?post=como-tomarme-la-medida" onClick={handleNavClick}>
-                            ¿CÓMO TOMARME LA MEDIDA?
-                          </Link>
-                        </li>
-                        <li>
-                          <Link to="/educacion" onClick={handleNavClick} className="megamenu-ver-mas-blog">
-                            VER MÁS
-                          </Link>
-                        </li>
-                      </ul>
-                    </div>
                   </div>
                 </div>
               </li>
@@ -642,7 +621,7 @@ const Navbar = ({ cartCount = 0, onOpenCart }) => {
                           </Link>
                         </li>
                         <li>
-                          <Link to="/categoria/amor-promesa?subcat=alianzas-amor" onClick={handleNavClick}>
+                          <Link to="/categoria/amor-promesa?subcat=alianzas-amor" className="gem-menu-more" onClick={handleNavClick}>
                             VER TODO
                           </Link>
                         </li>
@@ -702,6 +681,11 @@ const Navbar = ({ cartCount = 0, onOpenCart }) => {
                           </Link>
                         </li>
                         <li>
+                          <Link to="/categoria/amor-promesa?subcat=anillo-promesa&estilo=churumbela" onClick={handleNavClick}>
+                            CHURUMBELA
+                          </Link>
+                        </li>
+                        <li>
                           <Link to="/categoria/amor-promesa?subcat=anillo-promesa&estilo=pedreria-lateral" onClick={handleNavClick}>
                             CON PEDRERÍA LATERAL
                           </Link>
@@ -717,7 +701,7 @@ const Navbar = ({ cartCount = 0, onOpenCart }) => {
                           </Link>
                         </li>
                         <li>
-                          <Link to="/categoria/amor-promesa?subcat=anillo-promesa" onClick={handleNavClick}>
+                          <Link to="/categoria/amor-promesa?subcat=anillo-promesa" className="gem-menu-more" onClick={handleNavClick}>
                             VER TODO
                           </Link>
                         </li>
@@ -788,23 +772,8 @@ const Navbar = ({ cartCount = 0, onOpenCart }) => {
                           </Link>
                         </li>
                         <li>
-                          <Link to="/categoria/aros-boda?metal=oro-natural-18k" onClick={handleNavClick}>
-                            ORO NATURAL 18K
-                          </Link>
-                        </li>
-                        <li>
-                          <Link to="/categoria/aros-boda?metal=oro-amarillo-18k" onClick={handleNavClick}>
-                            ORO AMARILLO 18K
-                          </Link>
-                        </li>
-                        <li>
-                          <Link to="/categoria/aros-boda?metal=oro-rosado-18k" onClick={handleNavClick}>
-                            ORO ROSADO 18K
-                          </Link>
-                        </li>
-                        <li>
-                          <Link to="/categoria/aros-boda?metal=oro-blanco-18k" onClick={handleNavClick}>
-                            ORO BLANCO 18K
+                          <Link to="/categoria/aros-boda?metal=oro-18k" onClick={handleNavClick}>
+                            ORO 18K
                           </Link>
                         </li>
                       </ul>
@@ -840,7 +809,7 @@ const Navbar = ({ cartCount = 0, onOpenCart }) => {
                           </Link>
                         </li>
                         <li>
-                          <Link to="/categoria/aros-boda" onClick={handleNavClick}>
+                          <Link to="/categoria/aros-boda" className="gem-menu-more" onClick={handleNavClick}>
                             VER TODO
                           </Link>
                         </li>
@@ -862,8 +831,8 @@ const Navbar = ({ cartCount = 0, onOpenCart }) => {
                           </Link>
                         </li>
                         <li>
-                          <Link to="/categoria/regalos?tipo=cuadros" onClick={handleNavClick}>
-                            CUADROS
+                          <Link to="/categoria/amor-promesa?subcat=anillo-promesa&estilo=churumbela" onClick={handleNavClick}>
+                            CHURUMBELAS
                           </Link>
                         </li>
                       </ul>
@@ -913,14 +882,14 @@ const Navbar = ({ cartCount = 0, onOpenCart }) => {
                       </Link>
                     </div>
 
-                    {/* Columna 5: CUADROS */}
+                    {/* Columna 5: CHURUMBELAS */}
                     <div className="megamenu-col megamenu-col-card">
-                      <h4 className="megamenu-col-title text-center">CUADROS</h4>
-                      <Link to="/categoria/regalos?tipo=cuadros" className="megamenu-boda-card" onClick={handleNavClick}>
+                      <h4 className="megamenu-col-title text-center">CHURUMBELAS</h4>
+                      <Link to="/categoria/amor-promesa?subcat=anillo-promesa&estilo=churumbela" className="megamenu-boda-card" onClick={handleNavClick}>
                         <div className="megamenu-card-img-wrapper" style={{ position: "relative" }}>
                           <img
                             src={homeImages?.megamenuCuadros?.image || getAssetUrl("/images/cat-boda.jpg")}
-                            alt="Cuadros"
+                            alt="Churumbelas"
                             className="megamenu-card-img"
                             onError={(e) => {
                               e.currentTarget.src = getAssetUrl("/images/cat-boda.jpg");
@@ -1025,6 +994,15 @@ const Navbar = ({ cartCount = 0, onOpenCart }) => {
                                 <span className="dash-bullet">-</span> PERSONALIZADOS
                               </Link>
                             </li>
+                            <li>
+                              <Link
+                                to="/categoria/joyeria?genero=mujer&tipo=collares"
+                                className="megamenu-ver-todos"
+                                onClick={handleNavClick}
+                              >
+                                VER TODO
+                              </Link>
+                            </li>
                           </ul>
                         </div>
 
@@ -1054,6 +1032,15 @@ const Navbar = ({ cartCount = 0, onOpenCart }) => {
                             <li>
                               <Link to="/categoria/joyeria?genero=mujer&tipo=tobilleras" onClick={handleNavClick}>
                                 TOBILLERAS
+                              </Link>
+                            </li>
+                            <li>
+                              <Link
+                                to="/categoria/joyeria?genero=mujer"
+                                className="megamenu-ver-todos"
+                                onClick={handleNavClick}
+                              >
+                                VER TODO
                               </Link>
                             </li>
                           </ul>
@@ -1123,8 +1110,27 @@ const Navbar = ({ cartCount = 0, onOpenCart }) => {
                             PULSERAS
                           </Link>
                         </li>
+                        <li>
+                          <Link
+                            to="/categoria/joyeria?genero=kids"
+                            className="megamenu-ver-todos"
+                            onClick={handleNavClick}
+                          >
+                            VER TODO
+                          </Link>
+                        </li>
                       </ul>
                     </div>
+                  </div>
+                  <div style={{ maxWidth: "1360px", margin: "0 auto", padding: "0 36px 22px", display: "flex", justifyContent: "flex-end" }}>
+                    <Link
+                      to="/categoria/joyeria"
+                      className="megamenu-ver-todos"
+                      onClick={handleNavClick}
+                      style={{ fontSize: "12px", letterSpacing: "0.08em", textDecoration: "none", textTransform: "uppercase" }}
+                    >
+                      VER TODA LA JOYERÍA →
+                    </Link>
                   </div>
                 </div>
               </li>
@@ -1157,25 +1163,25 @@ const Navbar = ({ cartCount = 0, onOpenCart }) => {
                 <div className="mobile-sede-row">
                   <span className="mobile-sede-name">Lima Centro:</span>
                   <a
-                    href="https://wa.me/51927357217"
+                    href="https://wa.me/51927943262"
                     target="_blank"
                     rel="noreferrer"
                     className="mobile-wa-btn"
                     title="WhatsApp Lima Centro"
                   >
-                    <i className="bi bi-whatsapp"></i> 927 357 217
+                    <i className="bi bi-whatsapp"></i> 927 943 262
                   </a>
                 </div>
                 <div className="mobile-sede-row">
                   <span className="mobile-sede-name">Miraflores:</span>
                   <a
-                    href="https://wa.me/51927943262"
+                    href="https://wa.me/51984281116"
                     target="_blank"
                     rel="noreferrer"
                     className="mobile-wa-btn"
                     title="WhatsApp Miraflores"
                   >
-                    <i className="bi bi-whatsapp"></i> 927 943 262
+                    <i className="bi bi-whatsapp"></i> 984 281 116
                   </a>
                 </div>
               </div>

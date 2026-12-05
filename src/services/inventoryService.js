@@ -91,12 +91,44 @@ export const STORAGE_KEY_INVENTORY = "platino_inventory_stock_v1";
  */
 export function normalizeSizeKey(gender, sizeNum) {
   if (!sizeNum || sizeNum === "asesor") return sizeNum;
-  const num = parseInt(sizeNum, 10);
+  const match = String(sizeNum).match(/\d+/);
+  if (!match) return String(sizeNum);
+  const num = parseInt(match[0], 10);
   if (isNaN(num)) return String(sizeNum);
   if (gender === "dama" && num < 10) {
     return `0${num}`;
   }
   return String(num);
+}
+
+/**
+ * Extrae las parejas { gender, size } de cualquier cadena de talla de un pedido
+ */
+export function parseOrderItemSizes(sizeStr) {
+  if (!sizeStr || typeof sizeStr !== "string") return [];
+  const raw = sizeStr.trim();
+  const lower = raw.toLowerCase();
+  if (!raw || lower === "estándar" || lower === "estandar" || lower === "asesor") {
+    return [];
+  }
+  const results = [];
+  if (raw.includes("/")) {
+    raw.split("/").forEach((part) => {
+      const pLower = part.toLowerCase();
+      if (pLower.includes("asesor")) return;
+      const numMatch = part.match(/\d+/);
+      if (!numMatch) return;
+      const gender = pLower.includes("varón") || pLower.includes("varon") || pLower.includes("hombre") ? "varon" : "dama";
+      results.push({ gender, size: normalizeSizeKey(gender, numMatch[0]) });
+    });
+    return results;
+  }
+  if (lower.includes("asesor")) return [];
+  const numMatch = raw.match(/\d+/);
+  if (!numMatch) return [];
+  const gender = lower.includes("varón") || lower.includes("varon") || lower.includes("hombre") ? "varon" : "dama";
+  results.push({ gender, size: normalizeSizeKey(gender, numMatch[0]) });
+  return results;
 }
 
 /**
@@ -412,6 +444,31 @@ export function decrementProductStock(productId, gender, sizeNum, quantity = 1, 
     }
   });
 
+  saveAllInventory(all);
+}
+
+/**
+ * Restaura el stock de una talla cuando un pedido es cancelado o eliminado
+ */
+export function incrementProductStock(productId, gender, sizeNum, quantity = 1, preferredLocation = "lima-centro") {
+  if (!sizeNum || sizeNum === "asesor") return;
+  const all = getAllStoredInventory();
+  const targetGender = gender || "dama";
+  const normKey = normalizeSizeKey(targetGender, sizeNum);
+  const qty = Math.max(1, Number(quantity || 1));
+  if (!all["_master_"]) all["_master_"] = generateDefaultProductStock("_master_", true);
+  if (!all["_master_"][targetGender]) all["_master_"][targetGender] = {};
+  if (!all["_master_"][targetGender][normKey]) {
+    all["_master_"][targetGender][normKey] = { bodega: 0, "lima-centro": 0, miraflores: 0 };
+  }
+  const targetLoc = ["bodega", "lima-centro", "miraflores"].includes(preferredLocation) ? preferredLocation : "lima-centro";
+  const masterLocs = all["_master_"][targetGender][normKey];
+  masterLocs[targetLoc] = (Number(masterLocs[targetLoc]) || 0) + qty;
+  Object.keys(all).forEach((pKey) => {
+    if (all[pKey] && all[pKey][targetGender] && all[pKey][targetGender][normKey]) {
+      all[pKey][targetGender][normKey] = { ...masterLocs };
+    }
+  });
   saveAllInventory(all);
 }
 

@@ -122,6 +122,10 @@ export default function CompromisoConfigurator({
   onAddToCart = () => {},
   currentStep: propCurrentStep,
   setCurrentStep: propSetCurrentStep,
+  knowsSize: propKnowsSize,
+  setKnowsSize: propSetKnowsSize,
+  sizeValidationError: propSizeValidationError,
+  setSizeValidationError: propSetSizeValidationError,
   isAdmin = false,
 }) {
   const [localStep, setLocalStep] = useState(1);
@@ -131,7 +135,13 @@ export default function CompromisoConfigurator({
   const [modalOpen, setModalOpen] = useState(false);
   const [whatsappSedeModalOpen, setWhatsappSedeModalOpen] = useState(false);
   const [selectedOrderSede, setSelectedOrderSede] = useState("lima-centro");
-  const [knowsSize, setKnowsSize] = useState(true);
+  const [localKnowsSize, setLocalKnowsSize] = useState(false);
+  const knowsSize = propKnowsSize !== undefined ? propKnowsSize : localKnowsSize;
+  const setKnowsSize = propSetKnowsSize !== undefined ? propSetKnowsSize : setLocalKnowsSize;
+  const [localSizeError, setLocalSizeError] = useState(false);
+  const sizeValidationError = propSizeValidationError !== undefined ? propSizeValidationError : localSizeError;
+  const setSizeValidationError = propSetSizeValidationError !== undefined ? propSetSizeValidationError : setLocalSizeError;
+  const isSizeMissingWhenKnown = Boolean(knowsSize && (!selectedSizeDama || selectedSizeDama === "asesor"));
   const hasGemTypes = product?.hasGemTypeSelection !== false && product?.hasGemSelection !== false && (!product?.enabledGemTypes || Object.values(product.enabledGemTypes).some((v) => v !== false));
 
   // Al llegar al paso 3, mostrar la caja en el visor principal de la izquierda
@@ -211,7 +221,7 @@ export default function CompromisoConfigurator({
 
   const getWhatsAppQuoteUrl = (sedeId = selectedOrderSede) => {
     const isMiraflores = sedeId === "miraflores";
-    const phone = isMiraflores ? "51927943262" : "51927357217";
+    const phone = isMiraflores ? "51984281116" : "51927943262";
     const sedeName = isMiraflores ? "Sede Miraflores (Av. Larco 345)" : "Sede Lima Centro (Jr. de la Unión 446)";
 
     const sizeStr = selectedSizeDama === "asesor" ? "Solicito Asesoramiento de Medida" : `${selectedSizeDama} Nacional`;
@@ -234,7 +244,7 @@ export default function CompromisoConfigurator({
 
   const getWhatsAppOrderUrl = (sedeId = selectedOrderSede) => {
     const isMiraflores = sedeId === "miraflores";
-    const phone = isMiraflores ? "51927943262" : "51927357217";
+    const phone = isMiraflores ? "51984281116" : "51927943262";
     const sedeName = isMiraflores ? "Sede Miraflores (Av. Larco 345)" : "Sede Lima Centro (Jr. de la Unión 446)";
 
     const sizeStr = selectedSizeDama === "asesor" ? "Solicita Asesoramiento de Medida" : `${selectedSizeDama} Nacional`;
@@ -257,7 +267,7 @@ export default function CompromisoConfigurator({
 
   const getSizeAdviceWhatsAppUrl = (sedeId = "lima-centro") => {
     const isMiraflores = sedeId === "miraflores";
-    const phone = isMiraflores ? "51927943262" : "51927357217";
+    const phone = isMiraflores ? "51984281116" : "51927943262";
     const sedeName = isMiraflores ? "Sede Miraflores" : "Sede Lima Centro";
     const text = `¡Hola Platino Perú (${sedeName})! Deseo recibir asesoramiento sobre la medida y talla exacta para el anillo *${productName}* en ${metalName}.`;
     return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
@@ -269,7 +279,7 @@ export default function CompromisoConfigurator({
   const handleModifyFromModal = () => {
     setModalOpen(false);
     setCurrentStep(hasGemTypes ? 3 : 2);
-    window.scrollTo({ top: 140, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const handleAddToCartOnly = () => {
@@ -309,7 +319,6 @@ export default function CompromisoConfigurator({
               <div className="config-block-clean">
                 <div className="config-block-header-inline">
                   <span className="config-block-title-bold">SELECCIÓN DE METAL</span>
-                  <span className="config-block-value-text">{metalName}</span>
                 </div>
 
                 <div className="metal-swatches-row">
@@ -331,6 +340,9 @@ export default function CompromisoConfigurator({
                     );
                   })}
                 </div>
+                <span className="config-block-value-text" style={{ display: "block", marginTop: "8px" }}>
+                  {metalName}
+                </span>
               </div>
             );
           })()}
@@ -361,7 +373,9 @@ export default function CompromisoConfigurator({
                     type="radio"
                     name="compromisoKnowsSize"
                     checked={knowsSize === true}
-                    onChange={() => setKnowsSize(true)}
+                    onChange={() => {
+                      setKnowsSize(true);
+                    }}
                     style={{ accentColor: "#113B3A", width: "17px", height: "17px", cursor: "pointer" }}
                   />
                   <span>Sí</span>
@@ -374,6 +388,7 @@ export default function CompromisoConfigurator({
                     onChange={() => {
                       setKnowsSize(false);
                       setSelectedSizeDama("asesor");
+                      setSizeValidationError(false);
                     }}
                     style={{ accentColor: "#113B3A", width: "17px", height: "17px", cursor: "pointer" }}
                   />
@@ -385,15 +400,32 @@ export default function CompromisoConfigurator({
             {knowsSize ? (
               <>
                 <div className="config-block-header-inline">
-                  <span className="config-block-title-bold">TALLA DAMA (05 AL 27)</span>
+                  <span className="config-block-title-bold">
+                    TALLA DAMA (05 AL 27) <span style={{ color: "#dc2626" }}>*</span>
+                  </span>
                 </div>
 
                 <select
                   value={selectedSizeDama}
-                  onChange={(e) => setSelectedSizeDama(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSelectedSizeDama(val);
+                    if (val && val !== "asesor") {
+                      setSizeValidationError(false);
+                    }
+                  }}
                   className="select-talla-dropdown-clean"
+                  style={
+                    sizeValidationError && isSizeMissingWhenKnown
+                      ? {
+                          borderColor: "#dc2626",
+                          background: "#fef2f2",
+                          boxShadow: "0 0 0 3px rgba(220, 38, 38, 0.12)",
+                        }
+                      : undefined
+                  }
                 >
-                  <option value="asesor">¿No sabes tu talla? Solicitar asesoramiento de medida</option>
+                  <option value="asesor">— Selecciona la talla de tu pareja (Obligatorio) —</option>
                   {DAMA_SIZES.map((sz) => {
                     const availability = getSizeAvailability(productStock, "dama", sz.number);
                     return (
@@ -403,6 +435,29 @@ export default function CompromisoConfigurator({
                     );
                   })}
                 </select>
+
+                {sizeValidationError && isSizeMissingWhenKnown && (
+                  <div
+                    style={{
+                      marginTop: "8px",
+                      padding: "10px 12px",
+                      borderRadius: "10px",
+                      background: "#fef2f2",
+                      border: "1px solid #fecaca",
+                      color: "#b91c1c",
+                      fontSize: "12.5px",
+                      fontWeight: "600",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "8px",
+                    }}
+                  >
+                    <i className="bi bi-exclamation-triangle-fill" style={{ fontSize: "14px", flexShrink: 0 }}></i>
+                    <span>
+                      Debes escoger una talla obligatoriamente para continuar con los siguientes pasos (o selecciona <strong>"No"</strong> si necesitas asesoría de medida).
+                    </span>
+                  </div>
+                )}
 
                 <p className="size-price-note" style={{ marginTop: "8px" }}>
                   *Precio válido de la web: Tallas Americanas (4 al 8) o Tallas Nacionales (8 al 17). Otras medidas consulta para la cotización
@@ -537,8 +592,13 @@ export default function CompromisoConfigurator({
               type="button"
               className="btn-wizard-forward-solid"
               onClick={() => {
+                if (isSizeMissingWhenKnown) {
+                  setSizeValidationError(true);
+                  return;
+                }
+                setSizeValidationError(false);
                 setCurrentStep(hasGemTypes ? 2 : 3);
-                window.scrollTo({ top: 120, behavior: "smooth" });
+                window.scrollTo({ top: 0, behavior: "smooth" });
               }}
             >
               <span>{hasGemTypes ? "CONTINUAR A PASO 2: SELECCIÓN DE GEMA" : "CONTINUAR A COMPLEMENTOS Y ESTUCHE"}</span>
@@ -608,7 +668,7 @@ export default function CompromisoConfigurator({
               className="btn-wizard-back-outline"
               onClick={() => {
                 setCurrentStep(1);
-                window.scrollTo({ top: 120, behavior: "smooth" });
+                window.scrollTo({ top: 0, behavior: "smooth" });
               }}
             >
               <i className="bi bi-chevron-left"></i>
@@ -620,7 +680,7 @@ export default function CompromisoConfigurator({
               className="btn-wizard-forward-solid"
               onClick={() => {
                 setCurrentStep(3);
-                window.scrollTo({ top: 120, behavior: "smooth" });
+                window.scrollTo({ top: 0, behavior: "smooth" });
               }}
             >
               <span>CONTINUAR A PASO 3: COMPLEMENTOS Y ESTUCHE</span>
@@ -717,7 +777,7 @@ export default function CompromisoConfigurator({
               className="btn-trio-back btn-wizard-back-outline"
               onClick={() => {
                 setCurrentStep(hasGemTypes ? 2 : 1);
-                window.scrollTo({ top: 120, behavior: "smooth" });
+                window.scrollTo({ top: 0, behavior: "smooth" });
               }}
             >
               <i className="bi bi-arrow-left"></i>
@@ -1125,7 +1185,7 @@ export default function CompromisoConfigurator({
                       Jr. de la Unión 446 (Plaza de Armas)
                     </div>
                     <div style={{ fontSize: "11.5px", fontWeight: "700", color: "#166534", marginTop: "2px" }}>
-                      <i className="bi bi-whatsapp"></i> 927 357 217
+                      <i className="bi bi-whatsapp"></i> 927 943 262
                     </div>
                   </div>
                 </div>
@@ -1198,7 +1258,7 @@ export default function CompromisoConfigurator({
                       Av. José Larco 345 (Multicentro)
                     </div>
                     <div style={{ fontSize: "11.5px", fontWeight: "700", color: "#166534", marginTop: "2px" }}>
-                      <i className="bi bi-whatsapp"></i> 927 943 262
+                      <i className="bi bi-whatsapp"></i> 984 281 116
                     </div>
                   </div>
                 </div>

@@ -1,6 +1,12 @@
 // src/services/shippingService.js
 import { getRemoteData, setRemoteData } from "./remoteData";
-import { PERU_DEPARTMENTS_AND_PROVINCES } from "../data/peruLocations";
+
+const normalizeDeptName = (dept) =>
+  String(dept || "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
 
 export const DEFAULT_SHIPPING_CONFIG = {
   limaCallaoJewelry: 0, // Gratis
@@ -51,18 +57,28 @@ export function calculateShippingCost({ isGemOnly = false, deliveryType = "recoj
   }
 
   const config = getShippingConfig();
-  const isLimaOrCallao = department === "Lima" || department === "Callao";
+  const normDept = normalizeDeptName(department);
+  const isLimaOrCallao = normDept === "lima" || normDept === "callao";
 
-  // Verificar si hay una tarifa personalizada para este departamento
-  if (config.customDepartmentRates && config.customDepartmentRates[department]) {
-    const custom = config.customDepartmentRates[department];
-    if (isGemOnly && custom.gems !== undefined) return Number(custom.gems);
-    if (!isGemOnly && custom.jewelry !== undefined) return Number(custom.jewelry);
+  // Verificar si hay una tarifa personalizada para este departamento (insensible a mayúsculas/tildes)
+  if (config.customDepartmentRates && typeof config.customDepartmentRates === "object") {
+    const matchedKey = Object.keys(config.customDepartmentRates).find(
+      (k) => normalizeDeptName(k) === normDept
+    );
+    if (matchedKey) {
+      const custom = config.customDepartmentRates[matchedKey];
+      if (isGemOnly && custom.gems !== undefined) return Math.max(0, Number(custom.gems) || 0);
+      if (!isGemOnly && custom.jewelry !== undefined) return Math.max(0, Number(custom.jewelry) || 0);
+    }
   }
 
   if (isGemOnly) {
-    return isLimaOrCallao ? Number(config.limaCallaoGems ?? 15) : Number(config.provincesGems ?? 25);
+    return isLimaOrCallao
+      ? Math.max(0, Number(config.limaCallaoGems ?? 15) || 0)
+      : Math.max(0, Number(config.provincesGems ?? 25) || 0);
   }
 
-  return isLimaOrCallao ? Number(config.limaCallaoJewelry ?? 0) : Number(config.provincesJewelry ?? 20);
+  return isLimaOrCallao
+    ? Math.max(0, Number(config.limaCallaoJewelry ?? 0) || 0)
+    : Math.max(0, Number(config.provincesJewelry ?? 20) || 0);
 }

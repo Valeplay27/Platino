@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   GEM_SHAPES_DATA,
@@ -13,7 +13,8 @@ import { DiamondCutIcon } from "../components/GemstoneIcons";
 import GemstoneStoneVisual from "../components/GemstoneStoneVisual";
 import { useAuth } from "../context/useAuth";
 import { getUserFavorites, toggleUserFavorite } from "../services/favoritesService";
-import { getStoredGemstones, getGemCertificateUrl, getGemCertificateDisplay } from "../services/gemstonesService";
+import { getStoredGemstones, getGemCertificateUrl, getGemCertificateDisplay, getStoredGemSubcategories } from "../services/gemstonesService";
+import { loadRemoteData } from "../services/remoteData";
 import "../../styles/gemstones.css";
 
 const normalizeShape = (s) => (s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -32,22 +33,47 @@ const formatCutDisplay = (cut) => {
 
 export default function GemstonesCatalog({ addToCart, cart = [] }) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { user, openAuthModal } = useAuth();
+  const { user, isAdmin, openAuthModal } = useAuth();
+  const normalizedUserEmail = String(user?.email || "").trim().toLowerCase();
+  const canViewGemPrices = Boolean(
+    isAdmin ||
+    ["vladimiryt18@gmail.com", "admin.lima@platino.pe", "admin.miraflores@platino.pe"].includes(normalizedUserEmail)
+  );
 
   // Lista dinámica de gemas (sincronizada con el panel de administración)
   const [gemstonesList, setGemstonesList] = useState(() => getStoredGemstones());
 
+  const [gemSubcategories, setGemSubcategories] = useState(() => getStoredGemSubcategories());
+
   useEffect(() => {
     const handleGemUpdate = () => {
       setGemstonesList(getStoredGemstones());
+      setGemSubcategories(getStoredGemSubcategories());
+    };
+    const handleSubcatUpdate = () => {
+      setGemSubcategories(getStoredGemSubcategories());
     };
     window.addEventListener("platino_gemstones_updated", handleGemUpdate);
-    return () => window.removeEventListener("platino_gemstones_updated", handleGemUpdate);
+    window.addEventListener("platino_gem_subcategories_updated", handleSubcatUpdate);
+    loadRemoteData("gemstones", null, "platino_gemstones_updated")
+      .then(() => {
+        setGemstonesList(getStoredGemstones());
+        setGemSubcategories(getStoredGemSubcategories());
+      })
+      .catch(() => {});
+    loadRemoteData("gem_subcategories", null, "platino_gem_subcategories_updated")
+      .then(() => setGemSubcategories(getStoredGemSubcategories()))
+      .catch(() => {});
+    return () => {
+      window.removeEventListener("platino_gemstones_updated", handleGemUpdate);
+      window.removeEventListener("platino_gem_subcategories_updated", handleSubcatUpdate);
+    };
   }, []);
 
   // Estados de filtros
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedType, setSelectedType] = useState("todos");
+  const [selectedSubcategory, setSelectedSubcategory] = useState("todas");
   const [selectedShape, setSelectedShape] = useState(() => searchParams.get("forma") || "todas");
   const [selectedDiamondColor, setSelectedDiamondColor] = useState("todos");
   const [selectedGemColor, setSelectedGemColor] = useState("todos");
@@ -63,6 +89,42 @@ export default function GemstonesCatalog({ addToCart, cart = [] }) {
   const [modalQty, setModalQty] = useState(1);
   const [cardQuantities, setCardQuantities] = useState({});
   const [stockNotice, setStockNotice] = useState("");
+  const openedGemaIdRef = useRef("");
+
+  // Si se abre el enlace directo ?gemaId=..., abrir automáticamente el detalle de esa gema
+  useEffect(() => {
+    const gemaIdParam = searchParams.get("gemaId");
+    if (!gemaIdParam || openedGemaIdRef.current === gemaIdParam) return;
+    const match = gemstonesList.find((g) => String(g.id) === String(gemaIdParam));
+    if (match) {
+      openedGemaIdRef.current = gemaIdParam;
+      setDetailGem(match);
+    }
+  }, [searchParams, gemstonesList]);
+
+  const getGemQuoteWhatsAppUrl = (gem) => {
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://platinoperu.com";
+    const gemLink = `${origin}/catalogo-gemas?gemaId=${encodeURIComponent(gem.id || "")}`;
+    const certClean = String(gem.certNumber || "").replace(/\s*\([^\)]*l[aá]ser[^\)]*\)/gi, "").trim();
+    const imgSrc = gem.image || "";
+    const photoLink =
+      imgSrc && !imgSrc.startsWith("data:")
+        ? (imgSrc.startsWith("http") ? imgSrc : `${origin}${imgSrc.startsWith("/") ? "" : "/"}${imgSrc}`)
+        : "";
+    const lines = [
+      "Hola GemLab / Platino Perú, me gustaría cotizar esta gema:",
+      "",
+      `*Gema:* ${gem.name}`,
+      gem.shape ? `*Corte / Forma:* ${gem.shape}` : "",
+      gem.carat ? `*Peso:* ${gem.carat} ct` : "",
+      (gem.color || gem.clarity) ? `*Color / Pureza:* ${gem.color || "-"} / ${gem.clarity || "-"}` : "",
+      gem.measurements ? `*Medidas:* ${gem.measurements}` : "",
+      certClean ? `*Certificado:* ${gem.certificate ? `${gem.certificate} ` : ""}${certClean}` : "",
+      `*Ver gema:* ${gemLink}`,
+      photoLink ? `*Foto:* ${photoLink}` : "",
+    ].filter((line, idx) => idx === 1 || Boolean(line));
+    return `https://wa.me/51929716623?text=${encodeURIComponent(lines.join("\n"))}`;
+  };
 
   const getCardQty = (gemId) => cardQuantities[gemId] || 1;
   const getGemCartKey = (gem) => `gem-${gem.id || gem.certNumber || ""}`;
@@ -212,7 +274,21 @@ export default function GemstonesCatalog({ addToCart, cart = [] }) {
     }
     if (selectedType !== "todos") {
       const t = GEM_TYPES.find((x) => x.id === selectedType);
-      list.push({ key: "type", label: t ? t.label : selectedType, clear: () => setSelectedType("todos") });
+      list.push({
+        key: "type",
+        label: t ? t.label : selectedType,
+        clear: () => {
+          setSelectedType("todos");
+          setSelectedSubcategory("todas");
+        },
+      });
+    }
+    if (selectedSubcategory !== "todas") {
+      list.push({
+        key: "subcategory",
+        label: `Subcategoría: ${selectedSubcategory}`,
+        clear: () => setSelectedSubcategory("todas"),
+      });
     }
     if (selectedShape !== "todas") {
       const s = GEM_SHAPES_DATA.find((x) => normalizeShape(x.id) === normalizeShape(selectedShape));
@@ -241,6 +317,7 @@ export default function GemstonesCatalog({ addToCart, cart = [] }) {
   }, [
     searchQuery,
     selectedType,
+    selectedSubcategory,
     selectedShape,
     selectedDiamondColor,
     selectedGemColor,
@@ -264,7 +341,11 @@ export default function GemstonesCatalog({ addToCart, cart = [] }) {
     const counts = {};
     GEM_SHAPES_DATA.forEach((s) => {
       const sNorm = normalizeShape(s.id);
-      counts[s.id] = availableGemstones.filter((g) => normalizeShape(g.shape) === sNorm).length;
+      counts[s.id] = availableGemstones.filter((g) => {
+        const gNorm = normalizeShape(g.shape);
+        if (sNorm === "trillante") return gNorm === "trillante" || gNorm === "trilliant";
+        return gNorm === sNorm;
+      }).length;
     });
     return counts;
   }, [availableGemstones]);
@@ -296,13 +377,22 @@ export default function GemstonesCatalog({ addToCart, cart = [] }) {
         }
       }
 
+      // 2B. Subcategoría de Gema
+      if (selectedSubcategory !== "todas") {
+        const subNorm = selectedSubcategory.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        const gemSubNorm = (gem.subcategory || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        const gemNameNorm = (gem.name || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        if (gemSubNorm !== subNorm && !gemNameNorm.includes(subNorm)) return false;
+      }
+
       // 3. Forma / Corte
       if (selectedShape !== "todas") {
         const gemS = normalizeShape(gem.shape);
         const targetS = normalizeShape(selectedShape);
-        if (gemS !== targetS) {
+        const isTrilliantMatch = targetS === "trillante" && (gemS === "trillante" || gemS === "trilliant");
+        if (gemS !== targetS && !isTrilliantMatch) {
           if (targetS === "otros") {
-            const standardIds = ["redondo", "baguette", "cabujon", "corazon", "cojin", "esmeralda", "escudo", "marquesa", "oval", "pera", "princesa", "trillante", "radiante", "asscher"];
+            const standardIds = ["redondo", "baguette", "cabujon", "corazon", "cojin", "esmeralda", "trilliant", "escudo", "marquesa", "oval", "pera", "princesa", "trillante", "radiante", "asscher"];
             if (standardIds.includes(gemS)) return false;
           } else {
             return false;
@@ -368,14 +458,15 @@ export default function GemstonesCatalog({ addToCart, cart = [] }) {
 
       return true;
     }).sort((a, b) => {
-      if (sortBy === "precio-menor") return a.price - b.price;
-      if (sortBy === "precio-mayor") return b.price - a.price;
+      if (canViewGemPrices && sortBy === "precio-menor") return a.price - b.price;
+      if (canViewGemPrices && sortBy === "precio-mayor") return b.price - a.price;
       if (sortBy === "carat-mayor") return b.carat - a.carat;
       return 0; // destacados / orden por defecto
     });
   }, [
     searchQuery,
     selectedType,
+    selectedSubcategory,
     selectedShape,
     selectedDiamondColor,
     selectedGemColor,
@@ -388,6 +479,7 @@ export default function GemstonesCatalog({ addToCart, cart = [] }) {
   const handleResetFilters = () => {
     setSearchQuery("");
     setSelectedType("todos");
+    setSelectedSubcategory("todas");
     setSelectedShape("todas");
     setSelectedDiamondColor("todos");
     setSelectedGemColor("todos");
@@ -410,22 +502,34 @@ export default function GemstonesCatalog({ addToCart, cart = [] }) {
       <div className="gemstones-hero">
         <div className="gemstones-hero-content">
           <span className="gemstones-eyebrow">
-            <i className="bi bi-gem"></i> GIA & IGI CERTIFICACIÓN INTERNACIONAL
+            <i className="bi bi-gem"></i> GIA & IGI CERTIFICACIÓN INTERNACIONAL · GEMLAB
           </span>
           <h1 className="gemstones-title">
-            Catálogo de Diamantes & Gemas Preciosas
+            GemLab
           </h1>
           <p className="gemstones-desc">
-            Encuentra la piedra perfecta para tu sortija de compromiso o matrimonio. Cada gema cuenta con certificación gemológica, trazabilidad ética y respaldo oficial en Platino Perú.
+            Catálogo exclusivo de Diamantes y Gemas Certificadas. Cada piedra cuenta con certificación gemológica, trazabilidad ética y respaldo oficial en GemLab.
           </p>
 
-          {/* Breadcrumb */}
-          <div className="gemstones-breadcrumb">
-            <Link to="/">Inicio</Link>
-            <span>/</span>
-            <Link to="/categoria/anillo-compromiso">Compromiso</Link>
-            <span>/</span>
-            <strong>Gemas & Diamantes</strong>
+          {/* Aviso de apartado exclusivo de gemas */}
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "8px",
+              marginTop: "14px",
+              padding: "8px 18px",
+              borderRadius: "999px",
+              background: "rgba(198, 172, 127, 0.14)",
+              border: "1px solid rgba(198, 172, 127, 0.45)",
+              color: "#f4e6c8",
+              fontSize: "13px",
+              fontWeight: "500",
+              letterSpacing: "0.02em",
+            }}
+          >
+            <i className="bi bi-info-circle" style={{ color: "#C6AC7F" }}></i>
+            <span>Este apartado es exclusivo para la venta y cotización de gemas sueltas (no incluye joyería).</span>
           </div>
         </div>
       </div>
@@ -481,7 +585,12 @@ export default function GemstonesCatalog({ addToCart, cart = [] }) {
               <label className="filter-label">Selección de Gemas</label>
               <select
                 value={selectedType}
-                onChange={(e) => setSelectedType(e.target.value)}
+                onChange={(e) => {
+                  setSelectedType(e.target.value);
+                  if (e.target.value === "todos") {
+                    setSelectedSubcategory("todas");
+                  }
+                }}
                 className="filter-select-modern"
               >
                 {GEM_TYPES.map((t) => (
@@ -490,6 +599,26 @@ export default function GemstonesCatalog({ addToCart, cart = [] }) {
                   </option>
                 ))}
               </select>
+
+              {selectedType !== "todos" && (
+                <div style={{ marginTop: "10px" }}>
+                  <label className="filter-label" style={{ fontSize: "11px", marginBottom: "6px" }}>
+                    Subcategoría de Gemas (A–Z)
+                  </label>
+                  <select
+                    value={selectedSubcategory}
+                    onChange={(e) => setSelectedSubcategory(e.target.value)}
+                    className="filter-select-modern"
+                  >
+                    <option value="todas">Todas las Subcategorías</option>
+                    {gemSubcategories.map((sub) => (
+                      <option key={sub} value={sub}>
+                        {sub}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
 
             {/* 3. Forma / Corte */}
@@ -725,9 +854,13 @@ export default function GemstonesCatalog({ addToCart, cart = [] }) {
                     onChange={(e) => setSortBy(e.target.value)}
                     className="results-sort-select"
                   >
-                    <option value="destacados">Recomendadas Platino</option>
-                    <option value="precio-menor">Precio: Menor a Mayor</option>
-                    <option value="precio-mayor">Precio: Mayor a Menor</option>
+                    <option value="destacados">Recomendadas GemLab</option>
+                    {canViewGemPrices && (
+                      <>
+                        <option value="precio-menor">Precio: Menor a Mayor</option>
+                        <option value="precio-mayor">Precio: Mayor a Menor</option>
+                      </>
+                    )}
                     <option value="carat-mayor">Mayor Quilate (Carat)</option>
                   </select>
                 </div>
@@ -952,12 +1085,14 @@ export default function GemstonesCatalog({ addToCart, cart = [] }) {
 
                         {/* Precio y Botones de Acción */}
                         <div className="gem-card-footer">
-                          <div className="gem-price-box">
-                            <span className="price-label">PRECIO GEMA:</span>
-                            <span className="gem-price">{gem.priceFormatted}</span>
-                          </div>
+                          {canViewGemPrices && (
+                            <div className="gem-price-box">
+                              <span className="price-label">PRECIO GEMA:</span>
+                              <span className="gem-price">{gem.priceFormatted}</span>
+                            </div>
+                          )}
 
-                          {gem.wholesaleMinQty && gem.wholesalePrice !== undefined && gem.wholesalePrice !== null && Number(gem.wholesalePrice) >= 0 && (
+                          {canViewGemPrices && gem.wholesaleMinQty && gem.wholesalePrice !== undefined && gem.wholesalePrice !== null && Number(gem.wholesalePrice) >= 0 && (
                             <div className="gem-wholesale-price-badge" style={{
                               marginTop: "6px",
                               marginBottom: "8px",
@@ -992,17 +1127,19 @@ export default function GemstonesCatalog({ addToCart, cart = [] }) {
                               <span>Detalles</span>
                             </button>
 
-                            <Link
-                              to={`/agendar-cita?gema=${encodeURIComponent(gem.name)}&cert=${gem.certNumber}`}
+                            <a
+                              href={getGemQuoteWhatsAppUrl(gem)}
+                              target="_blank"
+                              rel="noreferrer"
                               className="btn-book-gem"
-                              title="Ver en vivo en nuestra boutique"
+                              title="Cotizar esta gema por WhatsApp"
                             >
-                              <i className="bi bi-calendar-check-fill" style={{ color: "#C6AC7F" }}></i>
-                              <span>Agendar Cita</span>
-                            </Link>
+                              <i className="bi bi-whatsapp" style={{ color: "#C6AC7F" }}></i>
+                              <span>Cotizar</span>
+                            </a>
                           </div>
 
-                          {addToCart && (() => {
+                          {canViewGemPrices && addToCart && (() => {
                             const remainingQty = getRemainingStock(gem);
                             const currentCardQty = Math.min(getCardQty(gem.id), remainingQty || 1);
                             return (
@@ -1117,7 +1254,7 @@ export default function GemstonesCatalog({ addToCart, cart = [] }) {
                     <i className="bi bi-ring"></i> Ver Monturas de Sortijas
                   </Link>
                   <a
-                    href="https://wa.me/51927357217?text=Hola%20Platino%20Perú,%20deseo%20asesoría%20para%20montar%20una%20gema%20certificada%20en%20una%20sortija"
+                    href="https://wa.me/51927943262?text=Hola%20Platino%20Perú,%20deseo%20asesoría%20para%20montar%20una%20gema%20certificada%20en%20una%20sortija"
                     target="_blank"
                     rel="noreferrer"
                     className="btn-atelier-secondary"
@@ -1252,16 +1389,16 @@ export default function GemstonesCatalog({ addToCart, cart = [] }) {
               {/* Lado Derecho: Especificaciones Completas */}
               <div className="gem-modal-info-side">
                 <span className="gem-modal-badge">
-                  {detailGem.type === "diamante-natural"
-                    ? "Diamante Natural Extraído de Mina Ética"
-                    : detailGem.type === "diamante-lab"
-                    ? "Diamante Cultivado en Laboratorio Ecológico"
-                    : "Gema Preciosa Natural"}
+                  {detailGem.type === "gema-color"
+                    ? ((detailGem.origin || "").toLowerCase().includes("lab")
+                        ? "Gemas de Color Lab Grown"
+                        : "Gemas de Color Naturales")
+                    : GEM_TYPES.find((t) => t.id === detailGem.type)?.label || "Gema Preciosa Natural"}
                 </span>
 
                 <h2 className="gem-modal-title">{detailGem.name}</h2>
-                <div className="gem-modal-price">{detailGem.priceFormatted}</div>
-                {detailGem.wholesaleMinQty && detailGem.wholesalePrice !== undefined && detailGem.wholesalePrice !== null && (
+                {canViewGemPrices && <div className="gem-modal-price">{detailGem.priceFormatted}</div>}
+                {canViewGemPrices && detailGem.wholesaleMinQty && detailGem.wholesalePrice !== undefined && detailGem.wholesalePrice !== null && (
                   <div style={{
                     margin: "-4px 0 16px 0",
                     padding: "6px 12px",
@@ -1327,7 +1464,7 @@ export default function GemstonesCatalog({ addToCart, cart = [] }) {
                 </div>
 
                 {/* Selector de cantidad y Agregar al Carrito */}
-                {addToCart && (
+                {canViewGemPrices && addToCart && (
                   <div className="gem-modal-cart-box">
                     {detailGem.wholesaleMinQty && Number(detailGem.wholesalePrice) > 0 && (
                       <div className="gem-modal-wholesale-notice">
@@ -1404,20 +1541,20 @@ export default function GemstonesCatalog({ addToCart, cart = [] }) {
                 {/* Acciones */}
                 <div className="gem-modal-actions">
                   <Link
-                    to={`/agendar-cita?gema=${encodeURIComponent(detailGem.name)}&cert=${detailGem.certNumber}`}
+                    to={`/agendar-cita?tipo=gemologo&gema=${encodeURIComponent(detailGem.name)}&cert=${detailGem.certNumber}`}
                     className="btn-modal-book"
                     onClick={() => setDetailGem(null)}
                   >
-                    <i className="bi bi-calendar-check"></i> Agendar Cita para Ver en Joyería
+                    <i className="bi bi-calendar-check"></i> Agendar Cita con Gemólogo
                   </Link>
 
                   <a
-                    href={`https://wa.me/51927357217?text=Hola%20Platino%20Perú,%20estoy%20interesado(a)%20en%20la%20gema%20certificada%20${encodeURIComponent(detailGem.name)}%20(${detailGem.certNumber})`}
+                    href={getGemQuoteWhatsAppUrl(detailGem)}
                     target="_blank"
                     rel="noreferrer"
                     className="btn-modal-wa"
                   >
-                    <i className="bi bi-whatsapp"></i> Consultar Asesor por WhatsApp
+                    <i className="bi bi-whatsapp"></i> Cotizar por WhatsApp
                   </a>
                 </div>
               </div>

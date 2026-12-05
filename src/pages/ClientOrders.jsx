@@ -849,6 +849,18 @@ export default function ClientOrders({ addToCart }) {
                       </div>
                     </div>
 
+                    {searchedClientRecord.fechaCaducidad && (
+                      <div style={{ padding: "12px 14px", borderRadius: "10px", border: "1px solid #e7e3dc", background: "#fcfbf9" }}>
+                        <div style={{ fontSize: "11px", fontWeight: "700", color: "#7a8781", textTransform: "uppercase" }}>
+                          Fecha de Caducidad
+                        </div>
+                        <div style={{ fontSize: "13.5px", fontWeight: "700", color: "#b45309", marginTop: "4px" }}>
+                          <i className="bi bi-calendar-x" style={{ color: "#b45309", marginRight: "6px" }}></i>
+                          {searchedClientRecord.fechaCaducidad}
+                        </div>
+                      </div>
+                    )}
+
                     <div style={{ padding: "12px 14px", borderRadius: "10px", border: "1px solid #e7e3dc", background: "#fcfbf9" }}>
                       <div style={{ fontSize: "11px", fontWeight: "700", color: "#7a8781", textTransform: "uppercase" }}>
                         1 Entallado Gratuito
@@ -859,6 +871,11 @@ export default function ClientOrders({ addToCart }) {
                           ? `Realizado (${searchedClientRecord.fechaEntallado || "En taller"})`
                           : "Disponible (Dentro de 90 días)"}
                       </div>
+                      {searchedClientRecord.entalladoStatus !== "realizado" && (
+                        <div style={{ fontSize: "11.5px", color: "#647069", marginTop: "3px", fontWeight: "600" }}>
+                          Previa evaluación del modelo
+                        </div>
+                      )}
                       {searchedClientRecord.entalladoDetalle && (
                         <div style={{ fontSize: "11.5px", color: "#647069", marginTop: "2px" }}>
                           {searchedClientRecord.entalladoDetalle}
@@ -882,7 +899,7 @@ export default function ClientOrders({ addToCart }) {
                       </div>
                       <div style={{ fontSize: "13.5px", fontWeight: "700", color: "#0f2a24", marginTop: "4px" }}>
                         <i className="bi bi-calendar2-heart" style={{ color: "#0f2a24", marginRight: "6px" }}></i>
-                        {searchedClientRecord.fechaProximoMantenimiento || "Cada 6 meses en boutique"}
+                        {searchedClientRecord.fechaProximoMantenimiento || "Cada 1 año"}
                       </div>
                     </div>
                   </div>
@@ -921,15 +938,13 @@ export default function ClientOrders({ addToCart }) {
                         </div>
                         <div style={{ display: "flex", gap: "10px", padding: "10px 14px", background: "#fcfbf9", borderRadius: "8px", border: "1px solid #e7e3dc" }}>
                           <i className="bi bi-arrows-angle-expand" style={{ color: "#15803d", fontSize: "16px" }}></i>
-                          <span style={{ fontSize: "13px", color: "#32433c" }}>1 Entallado gratuito de cortesía (hasta 2 tallas dentro de los primeros 90 días)</span>
+                          <span style={{ fontSize: "13px", color: "#32433c" }}>
+                            El servicio de entallado está sujeto a la evaluación del diseño de cada pieza. Consulte previamente en tienda si su joya es apta para este servicio, ya que no todos los modelos permiten modificaciones.
+                          </span>
                         </div>
                         <div style={{ display: "flex", gap: "10px", padding: "10px 14px", background: "#fcfbf9", borderRadius: "8px", border: "1px solid #e7e3dc" }}>
                           <i className="bi bi-gem" style={{ color: "#15803d", fontSize: "16px" }}></i>
                           <span style={{ fontSize: "13px", color: "#32433c" }}>Limpieza por ultrasonido y ajuste periódico de garras en taller</span>
-                        </div>
-                        <div style={{ display: "flex", gap: "10px", padding: "10px 14px", background: "#fcfbf9", borderRadius: "8px", border: "1px solid #e7e3dc" }}>
-                          <i className="bi bi-journal-check" style={{ color: "#15803d", fontSize: "16px" }}></i>
-                          <span style={{ fontSize: "13px", color: "#32433c" }}>Certificado físico gemológico y registro serializado de orfebrería</span>
                         </div>
                       </>
                     )}
@@ -1400,7 +1415,7 @@ export default function ClientOrders({ addToCart }) {
                     </button>
 
                     <a
-                      href={`https://wa.me/51927357217?text=Hola%20Platino%20Perú,%20quisiera%20consultar%20sobre%20mi%20pedido%20${order.id}%20en%20fase%20de%20${encodeURIComponent(clientStageInfo.label)}`}
+                      href={`https://wa.me/51927943262?text=Hola%20Platino%20Perú,%20quisiera%20consultar%20sobre%20mi%20pedido%20${order.id}%20en%20fase%20de%20${encodeURIComponent(clientStageInfo.label)}`}
                       target="_blank"
                       rel="noreferrer"
                       className="btn-order-action whatsapp"
@@ -1738,7 +1753,7 @@ export default function ClientOrders({ addToCart }) {
                   </button>
 
                   <a
-                    href={`https://wa.me/51927357217?text=Hola%20Platino%20Perú,%20estoy%20viendo%20el%20detallado%20de%20mi%20pedido%20${detailModalOrder.id}`}
+                    href={`https://wa.me/51927943262?text=Hola%20Platino%20Perú,%20estoy%20viendo%20el%20detallado%20de%20mi%20pedido%20${detailModalOrder.id}`}
                     target="_blank"
                     rel="noreferrer"
                     className="btn-order-action whatsapp"

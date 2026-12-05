@@ -275,15 +275,15 @@ export const DEFAULT_HOME_IMAGES = {
   },
   megamenuCuadros: {
     id: "megamenuCuadros",
-    label: "Aros de Boda > Cuadros",
+    label: "Aros de Boda > Churumbelas",
     section: "Megamenú: Aros de Boda & Amor y Promesa",
     menuGroup: "boda",
     menuName: "AROS DE BODA",
-    slotName: "CUADROS",
+    slotName: "CHURUMBELAS",
     colNumber: 5,
     description: "Tarjeta de imagen de la 5ta columna en el megamenú desplegable de AROS DE BODA.",
     image: "/images/cat-boda.jpg",
-    link: "/categoria/regalos?tipo=cuadros",
+    link: "/categoria/amor-promesa?subcat=anillo-promesa&estilo=churumbela",
   },
   megamenuPromesaAnillo: {
     id: "megamenuPromesaAnillo",
@@ -420,4 +420,46 @@ export const resetAnnouncementText = () => {
   saveAnnouncementText(DEFAULT_ANNOUNCEMENT);
   saveAnnouncementActive(true);
   return DEFAULT_ANNOUNCEMENT;
+};
+
+// ========================================================
+// POP-UP PROMOCIONAL GLOBAL (CONFIGURABLE DESDE DASHBOARD)
+// ========================================================
+export const DEFAULT_PROMO_POPUP = {
+  active: false,
+  badge: "PROMOCIÓN EXCLUSIVA",
+  title: "Beneficio Especial Platino Perú",
+  description:
+    "Descubre nuestras promociones vigentes en anillos de compromiso, aros de boda y joyería fina.",
+  couponCode: "",
+  ctaText: "Ver Colección",
+  ctaLink: "/catalogo",
+  image: "",
+  delaySeconds: 2,
+  updatedAt: "",
+};
+
+export const getPromoPopupConfig = () => {
+  const stored = getRemoteData("promo_popup", DEFAULT_PROMO_POPUP);
+  if (!stored || typeof stored !== "object") return { ...DEFAULT_PROMO_POPUP };
+  return { ...DEFAULT_PROMO_POPUP, ...stored };
+};
+
+export const savePromoPopupConfig = (nextConfig) => {
+  const merged = {
+    ...DEFAULT_PROMO_POPUP,
+    ...(nextConfig || {}),
+    active: Boolean(nextConfig?.active),
+    badge: String(nextConfig?.badge ?? DEFAULT_PROMO_POPUP.badge).trim(),
+    title: String(nextConfig?.title ?? "").trim(),
+    description: String(nextConfig?.description ?? "").trim(),
+    couponCode: String(nextConfig?.couponCode ?? "").trim().toUpperCase(),
+    ctaText: String(nextConfig?.ctaText ?? "").trim() || "Ver Promoción",
+    ctaLink: String(nextConfig?.ctaLink ?? "/catalogo").trim() || "/catalogo",
+    image: String(nextConfig?.image ?? "").trim(),
+    delaySeconds: Math.max(0, Math.min(30, Number(nextConfig?.delaySeconds ?? 2) || 0)),
+    updatedAt: new Date().toISOString(),
+  };
+  setRemoteData("promo_popup", merged, "promo_popup_updated", merged);
+  return merged;
 };

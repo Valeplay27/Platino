@@ -398,7 +398,7 @@ export default function AuthModal() {
             <div className="auth-footer-help">
               ¿Necesitas ayuda?{" "}
               <a
-                href="https://wa.me/51927357217?text=Hola%20Platino%20Perú,%20necesito%20ayuda%20con%20mi%20cuenta"
+                href="https://wa.me/51927943262?text=Hola%20Platino%20Perú,%20necesito%20ayuda%20con%20mi%20cuenta"
                 target="_blank"
                 rel="noreferrer"
                 className="auth-footer-link"
@@ -811,7 +811,7 @@ export default function AuthModal() {
                       El <strong>Administrador Principal (Vladimir)</strong> cuenta con un validador de clave que cambia a diario. Solicítale el código vigente para desbloquear tu cambio de contraseña.
                     </div>
                     <a
-                      href={`https://wa.me/51927357217?text=${encodeURIComponent(
+                      href={`https://wa.me/51927943262?text=${encodeURIComponent(
                         `Hola Administrador Platino Perú, olvidé mi contraseña. Mi DNI/Correo es: ${
                           forgotIdentifier || "(indicar DNI)"
                         }. ¿Podría facilitarme el código diario de validación?`

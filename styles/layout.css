@@ -770,6 +770,10 @@
   align-items: stretch;
 }
 
+.compromiso-megamenu .megamenu-inner-container {
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 0.85fr) minmax(0, 0.9fr) minmax(0, 2.4fr);
+}
+
 .megamenu-col {
   display: flex;
   flex-direction: column;
@@ -925,6 +929,7 @@
   filter: drop-shadow(0 1px 1px rgba(17, 59, 58, 0.22));
 }
 
+.megamenu-links-list .gem-menu-more,
 .gemas-menu-list .gem-menu-more {
   color: #113B3A;
   font-size: 12px;
@@ -932,6 +937,7 @@
   text-transform: uppercase;
 }
 
+.megamenu-links-list .gem-menu-more:hover,
 .gemas-menu-list .gem-menu-more:hover {
   color: #C6AC7F;
 }

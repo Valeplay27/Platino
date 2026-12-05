@@ -756,6 +756,7 @@ function adminHasNamespacePermission(PDO $pdo, array $user, int $masterOwnerId, 
         'home_images' => ['home_images'],
         'announcement' => ['home_images'],
         'announcement_active' => ['home_images'],
+        'promo_popup' => ['home_images', 'catalogo', 'pagos'],
         'nosotros' => ['nosotros'],
         'educacion' => ['nosotros', 'educacion'],
         'finance' => ['finanzas'],
@@ -768,6 +769,9 @@ function adminHasNamespacePermission(PDO $pdo, array $user, int $masterOwnerId, 
         'care_clients' => ['pedidos', 'pedidos_global', 'finanzas'],
         'gemstones' => ['catalogo'],
         'laboratories' => ['catalogo'],
+        'gem_subcategories' => ['catalogo'],
+        'shipping_config' => ['pedidos', 'pedidos_global', 'finanzas', 'catalogo'],
+        'promotions' => ['pedidos', 'pedidos_global', 'finanzas', 'catalogo', 'pagos'],
     ];
 
     if (!array_key_exists($namespace, $namespaceToPermissions)) {
@@ -793,6 +797,129 @@ function adminHasNamespacePermission(PDO $pdo, array $user, int $masterOwnerId, 
         }
     }
     return false;
+}
+
+function parseOrderSizesForInventory(string $sizeStr): array
+{
+    $raw = trim($sizeStr);
+    $lower = strtolower($raw);
+    if ($raw === '' || $lower === 'estándar' || $lower === 'estandar' || $lower === 'asesor') {
+        return [];
+    }
+    $results = [];
+    $parts = str_contains($raw, '/') ? explode('/', $raw) : [$raw];
+    foreach ($parts as $part) {
+        $pLower = strtolower($part);
+        if (str_contains($pLower, 'asesor')) {
+            continue;
+        }
+        if (preg_match('/\d+/', $part, $m) !== 1) {
+            continue;
+        }
+        $num = (int) $m[0];
+        $gender = (str_contains($pLower, 'varón') || str_contains($pLower, 'varon') || str_contains($pLower, 'hombre'))
+            ? 'varon'
+            : 'dama';
+        $normKey = ($gender === 'dama' && $num < 10) ? ('0' . $num) : (string) $num;
+        $results[] = ['gender' => $gender, 'size' => $normKey];
+    }
+    return $results;
+}
+
+function applyOrderStockDelta(array &$gemstones, array &$inventory, array $items, int $direction, string $sedeId): array
+{
+    $gemsChanged = false;
+    $invChanged = false;
+    $targetSede = in_array($sedeId, ['bodega', 'lima-centro', 'miraflores'], true) ? $sedeId : 'lima-centro';
+
+    foreach ($items as $item) {
+        if (!is_array($item)) {
+            continue;
+        }
+        $qty = max(1, (int) ($item['quantity'] ?? 1));
+        $itemId = trim((string) ($item['id'] ?? ''));
+        $isGem = !empty($item['isGemstone']) || str_starts_with($itemId, 'gem-');
+
+        if ($isGem) {
+            $cleanId = preg_replace('/^gem-/', '', $itemId);
+            $certTarget = trim((string) ($item['certNumber'] ?? ''));
+            $nameTarget = strtolower(trim((string) ($item['name'] ?? '')));
+            $foundIdx = null;
+            foreach ($gemstones as $idx => $g) {
+                if (!is_array($g)) {
+                    continue;
+                }
+                $gId = (string) ($g['id'] ?? '');
+                $gCert = trim((string) ($g['certNumber'] ?? ''));
+                if (($cleanId !== '' && ($gId === $cleanId || $gId === $itemId)) ||
+                    ($itemId !== '' && ('gem-' . ($gId !== '' ? $gId : $gCert)) === $itemId) ||
+                    ($gCert !== '' && $certTarget !== '' && $gCert === $certTarget) ||
+                    ($gCert !== '' && $cleanId !== '' && $gCert === $cleanId)) {
+                    $foundIdx = $idx;
+                    break;
+                }
+            }
+            if ($foundIdx === null && $nameTarget !== '') {
+                foreach ($gemstones as $idx => $g) {
+                    if (is_array($g) && strtolower(trim((string) ($g['name'] ?? ''))) === $nameTarget) {
+                        $foundIdx = $idx;
+                        break;
+                    }
+                }
+            }
+            if ($foundIdx !== null) {
+                $curUnits = isset($gemstones[$foundIdx]['units']) ? (int) $gemstones[$foundIdx]['units'] : 1;
+                $nextUnits = max(0, $curUnits + ($direction * $qty));
+                $gemstones[$foundIdx]['units'] = $nextUnits;
+                $gemstones[$foundIdx]['inStock'] = $nextUnits > 0;
+                $gemstones[$foundIdx]['updatedAt'] = date(DATE_ATOM);
+                $gemsChanged = true;
+            }
+        } else {
+            $sizeStr = (string) ($item['size'] ?? $item['selectedSize'] ?? '');
+            $parsedSizes = parseOrderSizesForInventory($sizeStr);
+            if (empty($parsedSizes) || !isset($inventory['_master_']) || !is_array($inventory['_master_'])) {
+                continue;
+            }
+            foreach ($parsedSizes as $pair) {
+                $gender = $pair['gender'];
+                $normKey = $pair['size'];
+                if (!isset($inventory['_master_'][$gender]) || !is_array($inventory['_master_'][$gender])) {
+                    $inventory['_master_'][$gender] = [];
+                }
+                if (!isset($inventory['_master_'][$gender][$normKey]) || !is_array($inventory['_master_'][$gender][$normKey])) {
+                    $inventory['_master_'][$gender][$normKey] = ['bodega' => 0, 'lima-centro' => 0, 'miraflores' => 0];
+                }
+                $masterLocs = &$inventory['_master_'][$gender][$normKey];
+                if ($direction < 0) {
+                    $remaining = $qty;
+                    $locs = array_values(array_unique([$targetSede, 'bodega', 'lima-centro', 'miraflores']));
+                    foreach ($locs as $loc) {
+                        if ($remaining <= 0) {
+                            break;
+                        }
+                        $cur = (int) ($masterLocs[$loc] ?? 0);
+                        if ($cur > 0) {
+                            $take = min($cur, $remaining);
+                            $masterLocs[$loc] = $cur - $take;
+                            $remaining -= $take;
+                        }
+                    }
+                } else {
+                    $masterLocs[$targetSede] = ((int) ($masterLocs[$targetSede] ?? 0)) + $qty;
+                }
+                foreach ($inventory as $pKey => &$prodInv) {
+                    if ($pKey !== '_master_' && is_array($prodInv) && isset($prodInv[$gender][$normKey])) {
+                        $prodInv[$gender][$normKey] = $masterLocs;
+                    }
+                }
+                unset($prodInv, $masterLocs);
+                $invChanged = true;
+            }
+        }
+    }
+
+    return ['gemsChanged' => $gemsChanged, 'invChanged' => $invChanged];
 }
 
 function defaultCatalogPrices(): array
@@ -864,8 +991,234 @@ function getOrCreateDailyCode(PDO $pdo, string $today): string
     return $code;
 }
 
+function ogOriginUrl(): string
+{
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https')
+        || ((int) ($_SERVER['SERVER_PORT'] ?? 80) === 443);
+    $scheme = $isHttps ? 'https' : 'http';
+    $host = $_SERVER['HTTP_HOST'] ?? 'platinoperu.com';
+    return $scheme . '://' . $host;
+}
+
+function ogEncodeImageUrl(string $raw, string $origin, string $ogType, string $ogId): string
+{
+    $raw = trim($raw);
+    if ($raw === '') {
+        return $origin . '/platino-logo-share.jpg';
+    }
+    if (stripos($raw, 'data:image/') === 0) {
+        return $origin . '/api/index.php?__og_img=1&__og_type=' . rawurlencode($ogType) . '&__og_id=' . rawurlencode($ogId);
+    }
+    if (preg_match('#^https?://#i', $raw)) {
+        return str_replace(' ', '%20', $raw);
+    }
+    $path = '/' . ltrim($raw, '/');
+    $segments = array_map(static fn($seg) => rawurlencode(rawurldecode($seg)), explode('/', $path));
+    return $origin . implode('/', $segments);
+}
+
+function ogPickProductImage(array $product): string
+{
+    $candidates = [];
+    if (!empty($product['image']) && is_string($product['image'])) {
+        $candidates[] = $product['image'];
+    }
+    if (!empty($product['gallery']) && is_array($product['gallery'])) {
+        foreach ($product['gallery'] as $img) {
+            if (is_string($img) && trim($img) !== '') {
+                $candidates[] = $img;
+            }
+        }
+    }
+    if (!empty($product['variants']) && is_array($product['variants'])) {
+        foreach ($product['variants'] as $variant) {
+            if (!is_array($variant)) continue;
+            if (!empty($variant['image']) && is_string($variant['image'])) {
+                $candidates[] = $variant['image'];
+            }
+            if (!empty($variant['gallery']) && is_array($variant['gallery'])) {
+                foreach ($variant['gallery'] as $img) {
+                    if (is_string($img) && trim($img) !== '') {
+                        $candidates[] = $img;
+                    }
+                }
+            }
+        }
+    }
+    // Prefer non-data URL first if available, else return first data URL
+    foreach ($candidates as $c) {
+        if (stripos(trim($c), 'data:image/') !== 0) {
+            return trim($c);
+        }
+    }
+    return $candidates[0] ?? '';
+}
+
+function handleOgPreview(?PDO $pdo): never
+{
+    $ogType = strtolower(trim((string) ($_GET['__og_type'] ?? '')));
+    $ogId = rawurldecode(trim((string) ($_GET['__og_id'] ?? '')));
+    $serveRawImg = !empty($_GET['__og_img']);
+    $origin = ogOriginUrl();
+
+    $title = 'Platino Perú | Joyería Fina & Anillos de Compromiso';
+    $description = 'Alta joyería fina en Platino 950, Oro 18k, diamantes certificados y gemas preciosas. Boutiques en Miraflores y Lima Centro.';
+    $canonicalUrl = $origin . '/';
+    $rawImage = '';
+
+    $loadNamespace = static function (string $ns) use ($pdo): array {
+        try {
+            if ($pdo instanceof PDO) {
+                $ownerId = getMasterOwnerId($pdo, false);
+                if ($ownerId !== null) {
+                    $data = readNamespaceData($pdo, $ownerId, $ns, false);
+                    if (is_array($data)) return $data;
+                }
+            }
+            $fileData = readFileNamespace($ns);
+            return is_array($fileData) ? $fileData : [];
+        } catch (Throwable $e) {
+            return [];
+        }
+    };
+
+    if ($ogType === 'product' && $ogId !== '') {
+        $canonicalUrl = $origin . '/producto/' . rawurlencode($ogId);
+        $catalog = $loadNamespace('catalog');
+        $found = null;
+        foreach ($catalog as $item) {
+            if (!is_array($item)) continue;
+            $itemId = (string) ($item['id'] ?? '');
+            if ($itemId === $ogId || strcasecmp($itemId, $ogId) === 0) {
+                $found = $item;
+                break;
+            }
+        }
+        if ($found !== null) {
+            $name = trim((string) ($found['name'] ?? ''));
+            if ($name !== '') {
+                $title = $name . ' | Platino Perú';
+            }
+            $desc = trim(strip_tags((string) ($found['description'] ?? '')));
+            if ($desc !== '') {
+                $description = mb_strlen($desc) > 220 ? mb_substr($desc, 0, 217) . '...' : $desc;
+            }
+            $rawImage = ogPickProductImage($found);
+        }
+    } elseif ($ogType === 'gem' && $ogId !== '') {
+        $canonicalUrl = $origin . '/catalogo-gemas?gemaId=' . rawurlencode($ogId);
+        $gems = $loadNamespace('gemstones');
+        $found = null;
+        foreach ($gems as $item) {
+            if (!is_array($item)) continue;
+            $itemId = (string) ($item['id'] ?? '');
+            if ($itemId === $ogId || strcasecmp($itemId, $ogId) === 0) {
+                $found = $item;
+                break;
+            }
+        }
+        if ($found !== null) {
+            $name = trim((string) ($found['name'] ?? ''));
+            if ($name !== '') {
+                $title = $name . ' | GemLab · Platino Perú';
+            }
+            $parts = [];
+            if (!empty($found['shape'])) $parts[] = 'Corte ' . $found['shape'];
+            if (!empty($found['carat'])) $parts[] = $found['carat'] . ' ct';
+            if (!empty($found['color'])) $parts[] = 'Color ' . $found['color'];
+            if (!empty($found['clarity'])) $parts[] = 'Pureza ' . $found['clarity'];
+            if (!empty($found['certificate'])) $parts[] = 'Cert. ' . $found['certificate'];
+            if (count($parts) > 0) {
+                $description = implode(' · ', $parts) . ' — Catálogo exclusivo de gemas certificadas GemLab.';
+            }
+            if (!empty($found['image']) && is_string($found['image'])) {
+                $rawImage = trim($found['image']);
+            }
+        }
+    }
+
+    if ($serveRawImg) {
+        if ($rawImage !== '' && preg_match('#^data:(image/[a-zA-Z0-9.+-]+);base64,(.+)$#s', $rawImage, $m)) {
+            $binary = base64_decode($m[2], true);
+            if ($binary !== false) {
+                header('Content-Type: ' . $m[1]);
+                header('Cache-Control: public, max-age=86400');
+                header('Content-Length: ' . strlen($binary));
+                echo $binary;
+                exit;
+            }
+        }
+        header('Location: ' . $origin . '/platino-logo-share.jpg', true, 302);
+        exit;
+    }
+
+    $imageUrl = ogEncodeImageUrl($rawImage, $origin, $ogType, $ogId);
+    $esc = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+    header('Content-Type: text/html; charset=utf-8');
+    header('Cache-Control: no-cache, no-store, must-revalidate');
+    http_response_code(200);
+
+    $indexHtmlPath = dirname(__DIR__) . '/index.html';
+    if (is_file($indexHtmlPath)) {
+        $html = file_get_contents($indexHtmlPath);
+        if (is_string($html) && $html !== '') {
+            $eTitle = $esc($title);
+            $eDesc = $esc($description);
+            $eUrl = $esc($canonicalUrl);
+            $eImg = $esc($imageUrl);
+
+            $html = preg_replace('#<title>.*?</title>#is', '<title>' . $eTitle . '</title>', $html, 1) ?? $html;
+            $metaReplacements = [
+                '#<meta\s+name="description"\s+content="[^"]*"\s*/?>#i' => '<meta name="description" content="' . $eDesc . '" />',
+                '#<meta\s+property="og:type"\s+content="[^"]*"\s*/?>#i' => '<meta property="og:type" content="product" />',
+                '#<meta\s+property="og:url"\s+content="[^"]*"\s*/?>#i' => '<meta property="og:url" content="' . $eUrl . '" />',
+                '#<meta\s+property="og:title"\s+content="[^"]*"\s*/?>#i' => '<meta property="og:title" content="' . $eTitle . '" />',
+                '#<meta\s+property="og:description"\s+content="[^"]*"\s*/?>#i' => '<meta property="og:description" content="' . $eDesc . '" />',
+                '#<meta\s+property="og:image"\s+content="[^"]*"\s*/?>#i' => '<meta property="og:image" content="' . $eImg . '" />',
+                '#<meta\s+property="og:image:secure_url"\s+content="[^"]*"\s*/?>#i' => '<meta property="og:image:secure_url" content="' . $eImg . '" />',
+                '#<meta\s+property="og:image:alt"\s+content="[^"]*"\s*/?>#i' => '<meta property="og:image:alt" content="' . $eTitle . '" />',
+                '#<link\s+rel="image_src"\s+href="[^"]*"\s*/?>#i' => '<link rel="image_src" href="' . $eImg . '" />',
+                '#<meta\s+name="twitter:title"\s+content="[^"]*"\s*/?>#i' => '<meta name="twitter:title" content="' . $eTitle . '" />',
+                '#<meta\s+name="twitter:description"\s+content="[^"]*"\s*/?>#i' => '<meta name="twitter:description" content="' . $eDesc . '" />',
+                '#<meta\s+name="twitter:image"\s+content="[^"]*"\s*/?>#i' => '<meta name="twitter:image" content="' . $eImg . '" />',
+            ];
+            foreach ($metaReplacements as $pattern => $replacement) {
+                $html = preg_replace($pattern, $replacement, $html, 1) ?? $html;
+            }
+            // Remover og:image:type / width / height fijos del logo para que WhatsApp detecte la foto real del producto
+            $html = preg_replace('#\s*<meta\s+property="og:image:(?:type|width|height)"\s+content="[^"]*"\s*/?>#i', '', $html) ?? $html;
+            echo $html;
+            exit;
+        }
+    }
+
+    echo "<!doctype html>\n<html lang=\"es\">\n<head>\n";
+    echo "  <meta charset=\"UTF-8\" />\n";
+    echo "  <title>" . $esc($title) . "</title>\n";
+    echo "  <meta name=\"description\" content=\"" . $esc($description) . "\" />\n";
+    echo "  <meta property=\"og:type\" content=\"product\" />\n";
+    echo "  <meta property=\"og:site_name\" content=\"Platino Perú Joyería Fina\" />\n";
+    echo "  <meta property=\"og:url\" content=\"" . $esc($canonicalUrl) . "\" />\n";
+    echo "  <meta property=\"og:title\" content=\"" . $esc($title) . "\" />\n";
+    echo "  <meta property=\"og:description\" content=\"" . $esc($description) . "\" />\n";
+    echo "  <meta property=\"og:image\" content=\"" . $esc($imageUrl) . "\" />\n";
+    echo "  <meta property=\"og:image:secure_url\" content=\"" . $esc($imageUrl) . "\" />\n";
+    echo "  <meta property=\"og:image:alt\" content=\"" . $esc($title) . "\" />\n";
+    echo "  <meta name=\"twitter:card\" content=\"summary_large_image\" />\n";
+    echo "  <meta name=\"twitter:title\" content=\"" . $esc($title) . "\" />\n";
+    echo "  <meta name=\"twitter:description\" content=\"" . $esc($description) . "\" />\n";
+    echo "  <meta name=\"twitter:image\" content=\"" . $esc($imageUrl) . "\" />\n";
+    echo "</head>\n<body>\n  <h1>" . $esc($title) . "</h1>\n  <p>" . $esc($description) . "</p>\n</body>\n</html>";
+    exit;
+}
+
 function route(PDO $pdo): void
 {
+    if (isset($_GET['__og_type'])) {
+        handleOgPreview($pdo);
+    }
     $routeParam = isset($_GET['route']) && is_string($_GET['route']) ? trim($_GET['route']) : '';
     if (str_contains($routeParam, '?')) {
         [$routePath, $routeQuery] = explode('?', $routeParam, 2);
@@ -1456,8 +1809,8 @@ function route(PDO $pdo): void
     }
 
     if ($path === '/public/care/lookup' && $method === 'GET') {
-        $dni = preg_replace('/\D/', '', (string) ($_GET['dni'] ?? ''));
-        if (strlen($dni) !== 8) {
+        $dni = strtoupper(preg_replace('/[^A-Za-z0-9-]/', '', trim((string) ($_GET['dni'] ?? ''))));
+        if (strlen($dni) < 6 || strlen($dni) > 20) {
             respond(200, ['record' => null]);
         }
         $ownerId = getMasterOwnerId($pdo, false);
@@ -1466,7 +1819,8 @@ function route(PDO $pdo): void
             respond(200, ['record' => null]);
         }
         foreach ($clients as $client) {
-            if (is_array($client) && trim((string) ($client['dni'] ?? '')) === $dni) {
+            $storedDoc = strtoupper(preg_replace('/[^A-Za-z0-9-]/', '', trim((string) ($client['dni'] ?? ''))));
+            if (is_array($client) && $storedDoc !== '' && $storedDoc === $dni) {
                 respond(200, ['record' => [
                     'id' => $client['id'] ?? '',
                     'dni' => $client['dni'] ?? '',
@@ -1478,6 +1832,7 @@ function route(PDO $pdo): void
                     'productMetal' => $client['productMetal'] ?? '',
                     'fechaRegistro' => $client['fechaRegistro'] ?? null,
                     'fechaValidacionGratuidad' => $client['fechaValidacionGratuidad'] ?? null,
+                    'fechaCaducidad' => $client['fechaCaducidad'] ?? null,
                     'fechaEntallado' => $client['fechaEntallado'] ?? null,
                     'entalladoStatus' => $client['entalladoStatus'] ?? 'pendiente',
                     'entalladoDetalle' => $client['entalladoDetalle'] ?? '',
@@ -1733,10 +2088,10 @@ function route(PDO $pdo): void
     if ($path === '/data' && ($method === 'GET' || $method === 'POST' || $method === 'PUT' || $method === 'DELETE')) {
         $namespace = (string) ($_GET['namespace'] ?? '');
         $allowedNamespaces = [
-            'catalog', 'home_images', 'announcement', 'announcement_active', 'gemstones',
-            'laboratories', 'inventory', 'appointments', 'blocked_slots', 'orders',
+            'catalog', 'home_images', 'announcement', 'announcement_active', 'promo_popup', 'gemstones',
+            'laboratories', 'gem_subcategories', 'inventory', 'appointments', 'blocked_slots', 'orders',
             'favorites', 'finance', 'nosotros', 'permissions', 'permission_requests',
-            'reclamations', 'care_config', 'care_clients', 'recovery_logs', 'educacion',
+            'reclamations', 'care_config', 'care_clients', 'shipping_config', 'promotions', 'recovery_logs', 'educacion',
             'platino_faqs', 'client_profiles', 'admin_passwords',
         ];
         if (!in_array($namespace, $allowedNamespaces, true)) {
@@ -1871,21 +2226,27 @@ function route(PDO $pdo): void
             !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190 || strlen($phone) > 50) {
             respond(422, ['error' => 'Los datos de la cita están incompletos o no son válidos.']);
         }
+        $rawServiceType = strtolower(trim((string) ($body['serviceType'] ?? 'asesoria')));
+        $serviceType = $rawServiceType === 'gemologo' ? 'gemologo' : 'asesoria';
+        $serviceTitle = $serviceType === 'gemologo' ? 'Cita con Gemólogo' : 'Cita de Asesoría General';
+        $sedeName = $sedeId === 'lima-centro' ? 'Sede Lima Centro' : 'Sede Miraflores';
         $pdo->beginTransaction();
         $ownerId = getMasterOwnerId($pdo, true);
         $appointments = readNamespaceData($pdo, $ownerId, 'appointments', true) ?: [];
         $blocked = readNamespaceData($pdo, $ownerId, 'blocked_slots', true) ?: [];
         foreach (array_merge($appointments, $blocked) as $entry) {
+            $entryType = strtolower(trim((string) ($entry['serviceType'] ?? 'all')));
+            $sameService = ($entryType === '' || $entryType === 'all' || $entryType === $serviceType);
             if (($entry['sedeId'] ?? '') === $sedeId && ($entry['date'] ?? '') === $date &&
                 (($entry['time'] ?? '') === $time || ($entry['time'] ?? '') === 'FULL_DAY') &&
-                ($entry['status'] ?? '') !== 'cancelada') {
+                ($entry['status'] ?? '') !== 'cancelada' && $sameService) {
                 $pdo->rollBack();
                 respond(409, ['error' => 'Ese horario acaba de ser reservado o bloqueado. Elige otro horario.']);
             }
         }
         $appointment = [
-            'id' => 'PLT-' . random_int(1000, 9999), 'sedeId' => $sedeId,
-            'serviceType' => 'asesoria', 'serviceTitle' => 'Cita de Asesoría General',
+            'id' => 'PLT-' . random_int(1000, 9999), 'sedeId' => $sedeId, 'sedeName' => $sedeName,
+            'serviceType' => $serviceType, 'serviceTitle' => $serviceTitle,
             'date' => $date, 'time' => $time, 'clientName' => $name,
             'clientPhone' => $phone, 'clientEmail' => $email,
             'observation' => substr(trim((string) ($body['observation'] ?? '')), 0, 2000),
@@ -1954,6 +2315,14 @@ function route(PDO $pdo): void
             }
         }
         $defaultPrices = defaultCatalogPrices();
+        $gemstonesList = readNamespaceData($pdo, $ownerId, 'gemstones', true);
+        if (!is_array($gemstonesList)) {
+            $gemstonesList = [];
+        }
+        $inventoryMap = readNamespaceData($pdo, $ownerId, 'inventory', true);
+        if (!is_array($inventoryMap)) {
+            $inventoryMap = [];
+        }
 
         $sanitizedItems = [];
         $computedTotal = 0.0;
@@ -1966,10 +2335,36 @@ function route(PDO $pdo): void
             $qty = max(1, min(20, (int) ($rawItem['quantity'] ?? 1)));
             $carePlan = ($rawItem['platinoCarePlan'] ?? 'cortesia') === 'plus' ? 'plus' : 'cortesia';
             $metalName = substr(trim((string) ($rawItem['metal'] ?? 'Oro 18K Blanco')), 0, 80);
+            $isGemstoneItem = !empty($rawItem['isGemstone']) || str_starts_with($itemId, 'gem-');
 
             $basePrice = null;
             $isAccessory = false;
-            if (isset($catalogById[$itemId])) {
+            if ($isGemstoneItem) {
+                $isAccessory = true;
+                $cleanGemId = preg_replace('/^gem-/', '', $itemId);
+                $certTarget = trim((string) ($rawItem['certNumber'] ?? ''));
+                foreach ($gemstonesList as $gemRow) {
+                    if (!is_array($gemRow)) {
+                        continue;
+                    }
+                    $gId = (string) ($gemRow['id'] ?? '');
+                    $gCert = trim((string) ($gemRow['certNumber'] ?? ''));
+                    if (($cleanGemId !== '' && ($gId === $cleanGemId || $gId === $itemId)) ||
+                        ($gCert !== '' && $certTarget !== '' && $gCert === $certTarget)) {
+                        $unitGemPrice = isset($gemRow['price']) && is_numeric($gemRow['price']) ? (float) $gemRow['price'] : null;
+                        $wholesaleMin = (int) ($gemRow['wholesaleMinQty'] ?? 0);
+                        $wholesalePrice = isset($gemRow['wholesalePrice']) && is_numeric($gemRow['wholesalePrice']) ? (float) $gemRow['wholesalePrice'] : 0.0;
+                        if ($wholesaleMin > 0 && $wholesalePrice > 0 && $qty >= $wholesaleMin) {
+                            $unitGemPrice = $wholesalePrice;
+                        }
+                        $basePrice = $unitGemPrice;
+                        break;
+                    }
+                }
+                if (($basePrice === null || $basePrice <= 0) && isset($rawItem['price']) && is_numeric($rawItem['price']) && (float) $rawItem['price'] > 0) {
+                    $basePrice = (float) $rawItem['price'];
+                }
+            } elseif (isset($catalogById[$itemId])) {
                 $prod = $catalogById[$itemId];
                 $prodType = strtolower((string) ($prod['type'] ?? ''));
                 $prodCat = strtolower((string) ($prod['category'] ?? ''));
@@ -1999,18 +2394,41 @@ function route(PDO $pdo): void
             $unitPrice = round($basePrice + ($carePlan === 'plus' && !$isAccessory ? $plusPrice : 0.0), 2);
             $computedTotal += $unitPrice * $qty;
 
+            $isGemstoneItem = !empty($rawItem['isGemstone']);
+            $needsAdvice = (bool) ($rawItem['needsSizeAdvice'] ?? false);
+            $knowsSizeVal = array_key_exists('knowsSize', $rawItem) && $rawItem['knowsSize'] !== null
+                ? (bool) $rawItem['knowsSize']
+                : ($isGemstoneItem ? null : !$needsAdvice);
+            $presentationVal = isset($rawItem['selectedPresentation']) && $rawItem['selectedPresentation'] !== null
+                ? substr(trim((string) $rawItem['selectedPresentation']), 0, 150)
+                : (isset($rawItem['presentation']) && $rawItem['presentation'] !== null
+                    ? substr(trim((string) $rawItem['presentation']), 0, 150)
+                    : null);
             $sanitizedItems[] = [
                 'id' => $itemId,
                 'name' => substr(trim((string) ($rawItem['name'] ?? 'Joya Platino')), 0, 150),
-                'metal' => $metalName,
-                'size' => substr(trim((string) ($rawItem['size'] ?? 'Estándar')), 0, 120),
-                'gemstone' => substr(trim((string) ($rawItem['gemstone'] ?? 'Diamante Natural')), 0, 120),
+                'isGemstone' => $isGemstoneItem,
+                'metal' => $isGemstoneItem ? null : $metalName,
+                'size' => $isGemstoneItem ? null : substr(trim((string) ($rawItem['size'] ?? 'Estándar')), 0, 120),
+                'knowsSize' => $knowsSizeVal,
+                'needsSizeAdvice' => $needsAdvice,
+                'gemstone' => isset($rawItem['gemstone']) && $rawItem['gemstone'] !== null ? substr(trim((string) $rawItem['gemstone']), 0, 120) : null,
+                'shape' => isset($rawItem['shape']) && $rawItem['shape'] !== null ? substr(trim((string) $rawItem['shape']), 0, 80) : null,
+                'carat' => isset($rawItem['carat']) && $rawItem['carat'] !== null ? substr(trim((string) $rawItem['carat']), 0, 40) : null,
+                'certificate' => isset($rawItem['certificate']) && $rawItem['certificate'] !== null ? substr(trim((string) $rawItem['certificate']), 0, 80) : null,
+                'certNumber' => isset($rawItem['certNumber']) && $rawItem['certNumber'] !== null ? substr(trim((string) $rawItem['certNumber']), 0, 80) : null,
+                'hasEngraving' => !empty($rawItem['hasEngraving']) || !empty($rawItem['engraving']),
                 'engraving' => isset($rawItem['engraving']) && $rawItem['engraving'] !== null ? substr(trim((string) $rawItem['engraving']), 0, 200) : null,
-                'needsSizeAdvice' => (bool) ($rawItem['needsSizeAdvice'] ?? false),
+                'presentation' => $presentationVal,
+                'selectedPresentation' => $presentationVal,
+                'presentationPrice' => isset($rawItem['presentationPrice']) && is_numeric($rawItem['presentationPrice']) ? (float) $rawItem['presentationPrice'] : 0,
                 'stockUnits' => (int) ($rawItem['stockUnits'] ?? 0),
                 'deliveryDays' => (int) ($rawItem['deliveryDays'] ?? 2),
                 'estimatedDeliveryDate' => substr(trim((string) ($rawItem['estimatedDeliveryDate'] ?? '')), 0, 80),
                 'platinoCarePlan' => $carePlan,
+                'platinoCareTitle' => isset($rawItem['platinoCareTitle']) && $rawItem['platinoCareTitle'] !== null
+                    ? substr(trim((string) $rawItem['platinoCareTitle']), 0, 120)
+                    : ($carePlan === 'plus' ? 'Platino Care + (Premium)' : 'Platino Care Cortesía'),
                 'price' => $unitPrice,
                 'quantity' => $qty,
                 'image' => substr(trim((string) ($rawItem['image'] ?? '/images/secret-garden-white.jpg')), 0, 500),
@@ -2021,6 +2439,59 @@ function route(PDO $pdo): void
         if ($clientDni === '') {
             $clientDni = strtoupper(preg_replace('/[^A-Z0-9]/', '', (string) ($input['clientDni'] ?? '')));
         }
+        $deliveryType = in_array(($input['deliveryType'] ?? ''), ['recojo_sede', 'envio_domicilio'], true) ? $input['deliveryType'] : 'recojo_sede';
+        $shippingCost = 0.0;
+        if ($deliveryType === 'envio_domicilio') {
+            $shippingConfig = readNamespaceData($pdo, $ownerId, 'shipping_config', false);
+            if (!is_array($shippingConfig)) {
+                $shippingConfig = [];
+            }
+            $dept = trim((string) ($input['department'] ?? ''));
+            if ($dept === '' && preg_match('/Dpto:\s*([^,]+)/i', (string) ($input['shippingAddress'] ?? ''), $mDept)) {
+                $dept = trim($mDept[1]);
+            }
+            if ($dept === '') {
+                $dept = 'Lima';
+            }
+            $isLimaOrCallao = (strcasecmp($dept, 'Lima') === 0 || strcasecmp($dept, 'Callao') === 0);
+            $isGemOnly = count($sanitizedItems) > 0;
+            foreach ($sanitizedItems as $si) {
+                if (empty($si['isGemstone'])) {
+                    $isGemOnly = false;
+                    break;
+                }
+            }
+            $customRates = is_array($shippingConfig['customDepartmentRates'] ?? null) ? $shippingConfig['customDepartmentRates'] : [];
+            if (isset($customRates[$dept]) && is_array($customRates[$dept])) {
+                if ($isGemOnly && isset($customRates[$dept]['gems'])) {
+                    $shippingCost = max(0.0, (float) $customRates[$dept]['gems']);
+                } elseif (!$isGemOnly && isset($customRates[$dept]['jewelry'])) {
+                    $shippingCost = max(0.0, (float) $customRates[$dept]['jewelry']);
+                }
+            } else {
+                if ($isGemOnly) {
+                    $shippingCost = $isLimaOrCallao
+                        ? max(0.0, (float) ($shippingConfig['limaCallaoGems'] ?? 15))
+                        : max(0.0, (float) ($shippingConfig['provincesGems'] ?? 25));
+                } else {
+                    $shippingCost = $isLimaOrCallao
+                        ? max(0.0, (float) ($shippingConfig['limaCallaoJewelry'] ?? 0))
+                        : max(0.0, (float) ($shippingConfig['provincesJewelry'] ?? 20));
+                }
+            }
+            // Si el cliente aplicó un cupón de envío gratuito, respetar el descuento sin exceder la tarifa configurada
+            if (isset($input['shippingCost']) && is_numeric($input['shippingCost'])) {
+                $clientShip = max(0.0, (float) $input['shippingCost']);
+                if (!empty($input['promoCode']) && $clientShip <= $shippingCost) {
+                    $shippingCost = $clientShip;
+                }
+            }
+        }
+        $promoDiscount = (isset($input['promoDiscount']) && is_numeric($input['promoDiscount']))
+            ? max(0.0, min($computedTotal, (float) $input['promoDiscount']))
+            : 0.0;
+        $finalOrderTotal = max(0.0, round($computedTotal - $promoDiscount + $shippingCost, 2));
+
         $date = date('Y-m-d');
         $order = [
             'id' => 'PLT-' . date('Y') . '-' . random_int(1000, 9999),
@@ -2029,21 +2500,36 @@ function route(PDO $pdo): void
             'clientDni' => $clientDni,
             'clientEmail' => $user['email'],
             'clientPhone' => substr(trim((string) ($input['clientPhone'] ?? '')), 0, 50),
-            'deliveryType' => in_array(($input['deliveryType'] ?? ''), ['recojo_sede', 'envio_domicilio'], true) ? $input['deliveryType'] : 'recojo_sede',
+            'deliveryType' => $deliveryType,
             'sedeRecojo' => substr(trim((string) ($input['sedeRecojo'] ?? '')), 0, 200),
             'shippingAddress' => substr(trim((string) ($input['shippingAddress'] ?? '')), 0, 500),
+            'department' => substr(trim((string) ($input['department'] ?? '')), 0, 80),
+            'subtotal' => round($computedTotal, 2),
+            'shippingCost' => round($shippingCost, 2),
+            'promoCode' => !empty($input['promoCode']) ? substr(trim((string) $input['promoCode']), 0, 60) : null,
+            'promoDiscount' => round($promoDiscount, 2),
             'stage' => 'pago_pendiente',
             'estimatedCompletion' => substr(trim((string) ($input['estimatedCompletion'] ?? '15 días hábiles')), 0, 80),
             'adminNotes' => 'Pedido registrado. En espera de confirmación del pago.',
             'lastUpdated' => $date,
             'paymentStatus' => 'Pendiente de Pago',
             'paymentMethod' => substr(trim((string) ($input['paymentMethod'] ?? '')), 0, 80),
-            'total' => round($computedTotal, 2),
+            'total' => $finalOrderTotal,
+            'stockDeducted' => true,
             'items' => $sanitizedItems,
             'timeline' => [['stage' => 'pago_pendiente', 'date' => date(DATE_ATOM), 'note' => 'Pedido registrado.']],
         ];
         array_unshift($orders, $order);
         writeNamespaceData($pdo, $ownerId, 'orders', $orders);
+
+        $orderSedeId = str_contains(strtolower($order['sedeRecojo']), 'miraflores') ? 'miraflores' : 'lima-centro';
+        $stockResult = applyOrderStockDelta($gemstonesList, $inventoryMap, $sanitizedItems, -1, $orderSedeId);
+        if ($stockResult['gemsChanged']) {
+            writeNamespaceData($pdo, $ownerId, 'gemstones', $gemstonesList);
+        }
+        if ($stockResult['invChanged']) {
+            writeNamespaceData($pdo, $ownerId, 'inventory', $inventoryMap);
+        }
 
         if ($clientDni !== '') {
             $careClients = readNamespaceData($pdo, $ownerId, 'care_clients', true) ?: [];
@@ -2101,7 +2587,7 @@ function route(PDO $pdo): void
             writeNamespaceData($pdo, $ownerId, 'care_clients', $careClients);
         }
         $pdo->commit();
-        respond(201, ['order' => $order]);
+        respond(201, ['order' => $order, 'stockSynced' => true]);
     }
 
     if ($path === '/public/reclamations' && $method === 'POST') {
@@ -2231,6 +2717,9 @@ function autoBootstrapIfNeeded(PDO $pdo): void
 
 function routeWithoutDatabase(): void
 {
+    if (isset($_GET['__og_type'])) {
+        handleOgPreview(null);
+    }
     $routeParam = isset($_GET['route']) && is_string($_GET['route']) ? trim($_GET['route']) : '';
     if (str_contains($routeParam, '?')) {
         [$routePath, $routeQuery] = explode('?', $routeParam, 2);
@@ -2624,10 +3113,28 @@ function routeWithoutDatabase(): void
         $order['stage'] = 'pago_pendiente';
         $order['lastUpdated'] = $today;
         $order['paymentStatus'] = 'Pendiente de Pago';
+        $order['stockDeducted'] = true;
         $order['timeline'] = [['stage' => 'pago_pendiente', 'date' => date(DATE_ATOM), 'note' => 'Pedido registrado.']];
         array_unshift($orders, $order);
         writeFileNamespace('orders', $orders);
-        respond(201, ['order' => $order]);
+
+        $gemstonesFile = readFileNamespace('gemstones');
+        if (!is_array($gemstonesFile)) {
+            $gemstonesFile = [];
+        }
+        $inventoryFile = readFileNamespace('inventory');
+        if (!is_array($inventoryFile)) {
+            $inventoryFile = [];
+        }
+        $sedeFile = str_contains(strtolower((string) ($order['sedeRecojo'] ?? '')), 'miraflores') ? 'miraflores' : 'lima-centro';
+        $stockResFile = applyOrderStockDelta($gemstonesFile, $inventoryFile, $order['items'], -1, $sedeFile);
+        if ($stockResFile['gemsChanged']) {
+            writeFileNamespace('gemstones', $gemstonesFile);
+        }
+        if ($stockResFile['invChanged']) {
+            writeFileNamespace('inventory', $inventoryFile);
+        }
+        respond(201, ['order' => $order, 'stockSynced' => true]);
     }
 
     if ($path === '/admin/orders/mutate' && $method === 'POST') {
@@ -2686,13 +3193,66 @@ function routeWithoutDatabase(): void
         respond(200, ['data' => $orders]);
     }
 
+    if ($path === '/public/care/lookup' && $method === 'GET') {
+        $dni = strtoupper(preg_replace('/[^A-Za-z0-9-]/', '', trim((string) ($_GET['dni'] ?? ''))));
+        if (strlen($dni) < 6 || strlen($dni) > 20) {
+            respond(200, ['record' => null]);
+        }
+        $clients = readFileNamespace('care_clients');
+        if (!is_array($clients)) {
+            respond(200, ['record' => null]);
+        }
+        foreach ($clients as $client) {
+            $storedDoc = strtoupper(preg_replace('/[^A-Za-z0-9-]/', '', trim((string) ($client['dni'] ?? ''))));
+            if (is_array($client) && $storedDoc !== '' && $storedDoc === $dni) {
+                respond(200, ['record' => $client]);
+            }
+        }
+        respond(200, ['record' => null]);
+    }
+
+    if ($path === '/admin/care-clients/mutate' && $method === 'POST') {
+        $body = requestBody();
+        $action = (string) ($body['action'] ?? '');
+        $clients = readFileNamespace('care_clients') ?: [];
+        if (!is_array($clients)) {
+            $clients = [];
+        }
+        if ($action === 'upsert' && is_array($body['record'] ?? null)) {
+            $record = $body['record'];
+            $dni = strtoupper(trim((string) ($record['dni'] ?? '')));
+            $id = trim((string) ($record['id'] ?? ''));
+            $matched = false;
+            foreach ($clients as $idx => $existing) {
+                if (($id !== '' && ($existing['id'] ?? '') === $id) || ($dni !== '' && strtoupper(trim((string) ($existing['dni'] ?? ''))) === $dni)) {
+                    $clients[$idx] = array_merge($existing, $record);
+                    $matched = true;
+                    break;
+                }
+            }
+            if (!$matched) {
+                array_unshift($clients, $record);
+            }
+        } elseif ($action === 'delete') {
+            $target = strtoupper(trim((string) ($body['idOrDni'] ?? '')));
+            $clients = array_values(array_filter(
+                $clients,
+                static fn($c) => strtoupper((string) ($c['id'] ?? '')) !== $target && strtoupper(trim((string) ($c['dni'] ?? ''))) !== $target
+            ));
+        } else {
+            respond(422, ['error' => 'Acción de Platino Care no válida.']);
+        }
+        writeFileNamespace('care_clients', $clients);
+        respond(200, ['data' => $clients]);
+    }
+
     if ($path === '/data' && ($method === 'GET' || $method === 'POST' || $method === 'PUT' || $method === 'DELETE')) {
         $namespace = (string) ($_GET['namespace'] ?? '');
         $allowedNamespaces = [
-            'catalog', 'home_images', 'announcement', 'announcement_active', 'gemstones',
-            'laboratories', 'inventory', 'appointments', 'blocked_slots', 'orders',
+            'catalog', 'home_images', 'announcement', 'announcement_active', 'promo_popup', 'gemstones',
+            'laboratories', 'gem_subcategories', 'inventory', 'appointments', 'blocked_slots', 'orders',
             'favorites', 'finance', 'nosotros', 'permissions', 'permission_requests',
-            'reclamations', 'care_config', 'care_clients', 'recovery_logs', 'educacion',
+            'reclamations', 'care_config', 'care_clients', 'shipping_config', 'promotions', 'recovery_logs', 'educacion',
             'platino_faqs', 'client_profiles', 'admin_passwords',
         ];
         if (!in_array($namespace, $allowedNamespaces, true)) {
@@ -2720,11 +3280,17 @@ function routeWithoutDatabase(): void
         if (!is_array($appointments)) {
             $appointments = [];
         }
+        $sedeId = (string) ($body['sedeId'] ?? 'miraflores');
+        $sedeName = $sedeId === 'lima-centro' ? 'Sede Lima Centro' : 'Sede Miraflores';
+        $rawServiceType = strtolower(trim((string) ($body['serviceType'] ?? 'asesoria')));
+        $serviceType = $rawServiceType === 'gemologo' ? 'gemologo' : 'asesoria';
+        $serviceTitle = $serviceType === 'gemologo' ? 'Cita con Gemólogo' : 'Cita de Asesoría General';
         $appointment = [
             'id' => 'PLT-' . random_int(1000, 9999),
-            'sedeId' => (string) ($body['sedeId'] ?? 'miraflores'),
-            'serviceType' => 'asesoria',
-            'serviceTitle' => 'Cita de Asesoría General',
+            'sedeId' => $sedeId,
+            'sedeName' => $sedeName,
+            'serviceType' => $serviceType,
+            'serviceTitle' => $serviceTitle,
             'date' => (string) ($body['date'] ?? date('Y-m-d')),
             'time' => (string) ($body['time'] ?? '10:00'),
             'clientName' => trim((string) ($body['clientName'] ?? '')),

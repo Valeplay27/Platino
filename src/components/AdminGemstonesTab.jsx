@@ -20,6 +20,9 @@ import {
   updateGemstoneUnits,
   getGemCertificateUrl,
   getGemCertificateDisplay,
+  getStoredGemSubcategories,
+  addGemSubcategory,
+  deleteGemSubcategory,
 } from "../services/gemstonesService";
 import {
   getImageInputValue,
@@ -32,6 +35,8 @@ import GemstoneStoneVisual from "./GemstoneStoneVisual";
 export default function AdminGemstonesTab({ isMaster = true }) {
   const [gemstones, setGemstones] = useState(() => getStoredGemstones());
   const [laboratories, setLaboratories] = useState(() => getStoredLaboratories());
+  const [subcategories, setSubcategories] = useState(() => getStoredGemSubcategories());
+  const [newSubcategoryInput, setNewSubcategoryInput] = useState("");
   const [editingGem, setEditingGem] = useState(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [feedback, setFeedback] = useState("");
@@ -46,12 +51,14 @@ export default function AdminGemstonesTab({ isMaster = true }) {
   const [adminSearch, setAdminSearch] = useState("");
   const [filterShape, setFilterShape] = useState("todas");
   const [filterType, setFilterType] = useState("todos");
+  const [filterSubcategory, setFilterSubcategory] = useState("todas");
 
   // Estado del formulario
   const initialForm = {
     name: "",
     shape: "oval",
     type: "diamante-natural",
+    subcategory: "",
     carat: "1.25",
     color: "D",
     gemColor: "incoloro",
@@ -88,13 +95,18 @@ export default function AdminGemstonesTab({ isMaster = true }) {
     const handleLabUpdate = () => {
       setLaboratories(getStoredLaboratories());
     };
+    const handleSubcatUpdate = () => {
+      setSubcategories(getStoredGemSubcategories());
+    };
 
     window.addEventListener("platino_gemstones_updated", handleGemUpdate);
     window.addEventListener("platino_gem_laboratories_updated", handleLabUpdate);
+    window.addEventListener("platino_gem_subcategories_updated", handleSubcatUpdate);
 
     return () => {
       window.removeEventListener("platino_gemstones_updated", handleGemUpdate);
       window.removeEventListener("platino_gem_laboratories_updated", handleLabUpdate);
+      window.removeEventListener("platino_gem_subcategories_updated", handleSubcatUpdate);
     };
   }, []);
 
@@ -182,6 +194,7 @@ export default function AdminGemstonesTab({ isMaster = true }) {
       polish: gem.polish !== undefined ? gem.polish : "Excelente",
       symmetry: gem.symmetry !== undefined ? gem.symmetry : "Excelente",
       dimensions: gem.dimensions || "",
+      subcategory: gem.subcategory || "",
     });
     setIsFormOpen(true);
     window.scrollTo({ top: 350, behavior: "smooth" });
@@ -342,9 +355,39 @@ export default function AdminGemstonesTab({ isMaster = true }) {
       }
       if (filterShape !== "todas" && gem.shape !== filterShape) return false;
       if (filterType !== "todos" && gem.type !== filterType) return false;
+      if (filterSubcategory !== "todas") {
+        const subNorm = filterSubcategory.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        const gemSubNorm = (gem.subcategory || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        const gemNameNorm = (gem.name || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        if (gemSubNorm !== subNorm && !gemNameNorm.includes(subNorm)) return false;
+      }
       return true;
     });
-  }, [gemstones, adminSearch, filterShape, filterType]);
+  }, [gemstones, adminSearch, filterShape, filterType, filterSubcategory]);
+
+  const handleCreateSubcategory = () => {
+    const trimmed = newSubcategoryInput.trim();
+    if (!trimmed) return;
+    const created = addGemSubcategory(trimmed);
+    if (created) {
+      setSubcategories(getStoredGemSubcategories());
+      setFormData((prev) => ({ ...prev, subcategory: created }));
+      setNewSubcategoryInput("");
+      showFeedbackMsg(`Subcategoría "${created}" creada y ordenada alfabéticamente.`);
+    }
+  };
+
+  const handleDeleteSubcategory = (subLabel) => {
+    if (!subLabel) return;
+    if (window.confirm(`¿Eliminar la subcategoría "${subLabel}" de la lista?`)) {
+      deleteGemSubcategory(subLabel);
+      setSubcategories(getStoredGemSubcategories());
+      if (formData.subcategory === subLabel) {
+        setFormData((prev) => ({ ...prev, subcategory: "" }));
+      }
+      showFeedbackMsg(`Subcategoría "${subLabel}" eliminada.`);
+    }
+  };
 
   return (
     <div className="admin-gemstones-management">
@@ -552,6 +595,90 @@ export default function AdminGemstonesTab({ isMaster = true }) {
                       </option>
                     ))}
                   </select>
+                </div>
+              </div>
+
+              {/* 1B. SUBCATEGORÍA DE GEMA (ORDEN ALFABÉTICO + CREAR NUEVA) */}
+              <div className="form-row-2" style={{ marginTop: "-4px" }}>
+                <div className="form-field-group">
+                  <label className="form-label-bold">
+                    <i className="bi bi-tags-fill"></i> Subcategoría de Gema (A–Z)
+                  </label>
+                  <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                    <select
+                      value={formData.subcategory || ""}
+                      onChange={(e) =>
+                        setFormData({ ...formData, subcategory: e.target.value })
+                      }
+                      className="admin-form-select"
+                      style={{ flex: 1 }}
+                    >
+                      <option value="">Sin subcategoría específica</option>
+                      {subcategories.map((sub) => (
+                        <option key={sub} value={sub}>
+                          {sub}
+                        </option>
+                      ))}
+                    </select>
+                    {formData.subcategory && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteSubcategory(formData.subcategory)}
+                        title={`Eliminar subcategoría "${formData.subcategory}"`}
+                        style={{
+                          padding: "8px 10px",
+                          borderRadius: "8px",
+                          border: "1px solid #f1c6c4",
+                          background: "#fdf2f2",
+                          color: "#b9423c",
+                          cursor: "pointer",
+                          fontSize: "13px",
+                        }}
+                      >
+                        <i className="bi bi-trash"></i>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="form-field-group">
+                  <label className="form-label-bold">
+                    <i className="bi bi-plus-circle-fill"></i> Crear Nueva Subcategoría
+                  </label>
+                  <div style={{ display: "flex", gap: "8px" }}>
+                    <input
+                      type="text"
+                      value={newSubcategoryInput}
+                      onChange={(e) => setNewSubcategoryInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleCreateSubcategory();
+                        }
+                      }}
+                      placeholder="Ej. Espinela, Morganita, Zafiro..."
+                      className="admin-form-input"
+                      style={{ flex: 1 }}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCreateSubcategory}
+                      disabled={!newSubcategoryInput.trim()}
+                      style={{
+                        padding: "0 14px",
+                        borderRadius: "8px",
+                        border: "none",
+                        background: newSubcategoryInput.trim() ? "#0E3F2D" : "#c7d1cc",
+                        color: "#fff",
+                        fontWeight: "600",
+                        fontSize: "13px",
+                        cursor: newSubcategoryInput.trim() ? "pointer" : "not-allowed",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      + Agregar
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -1604,7 +1731,10 @@ export default function AdminGemstonesTab({ isMaster = true }) {
             {/* Filtro por Tipo */}
             <select
               value={filterType}
-              onChange={(e) => setFilterType(e.target.value)}
+              onChange={(e) => {
+                setFilterType(e.target.value);
+                if (e.target.value === "todos") setFilterSubcategory("todas");
+              }}
               className="admin-filter-dropdown"
             >
               <option value="todos">Todos los Tipos</option>
@@ -1614,6 +1744,22 @@ export default function AdminGemstonesTab({ isMaster = true }) {
                 </option>
               ))}
             </select>
+
+            {/* Filtro por Subcategoría de Gema (A–Z) */}
+            {filterType !== "todos" && (
+              <select
+                value={filterSubcategory}
+                onChange={(e) => setFilterSubcategory(e.target.value)}
+                className="admin-filter-dropdown"
+              >
+                <option value="todas">Todas las Subcategorías (A–Z)</option>
+                {subcategories.map((sub) => (
+                  <option key={sub} value={sub}>
+                    {sub}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           <button

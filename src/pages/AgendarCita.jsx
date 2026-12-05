@@ -4,10 +4,13 @@ import { sedesData } from "../data/sedes";
 import { TIME_SLOTS, isSlotBlocked, saveCita } from "../services/citasService";
 import "../../styles/citas.css";
 
-// Función para obtener la fecha mínima permitida para Asesoría General (1 día de anticipación, a partir de mañana)
-const getMinBookingDateString = () => {
+// Función para obtener la fecha mínima permitida según el tipo de servicio:
+// - Cita con Gemólogo: 3 días de anticipación
+// - Cita de Asesoría General: 1 día de anticipación (a partir de mañana)
+const getMinBookingDateString = (type = "asesoria") => {
+  const daysAdvance = type === "gemologo" ? 3 : 1;
   const d = new Date();
-  d.setDate(d.getDate() + 1);
+  d.setDate(d.getDate() + daysAdvance);
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
@@ -19,6 +22,10 @@ export default function AgendarCita() {
 
   // Pre-selección desde query params si existen
   const initialSedeParam = searchParams.get("sede");
+  const tipoParam = (searchParams.get("tipo") || "").toLowerCase();
+  const gemaParam = searchParams.get("gema") || "";
+  const certParam = searchParams.get("cert") || "";
+  const isGemologoFromUrl = tipoParam === "gemologo" || Boolean(gemaParam);
 
   const [selectedSedeId, setSelectedSedeId] = useState(
     initialSedeParam && sedesData.some((s) => s.id === initialSedeParam)
@@ -26,10 +33,25 @@ export default function AgendarCita() {
       : sedesData[0].id
   );
 
-  // Fecha mínima permitida (1 día de anticipación a partir de mañana)
-  const minBookingDate = getMinBookingDateString();
-  const [selectedDate, setSelectedDate] = useState(() => getMinBookingDateString());
+  const [serviceType, setServiceType] = useState(
+    isGemologoFromUrl ? "gemologo" : "asesoria"
+  );
+
+  // Fecha mínima permitida (3 días para gemólogo, 1 día para asesoría general)
+  const minBookingDate = getMinBookingDateString(serviceType);
+  const [selectedDate, setSelectedDate] = useState(() =>
+    getMinBookingDateString(isGemologoFromUrl ? "gemologo" : "asesoria")
+  );
   const [selectedTime, setSelectedTime] = useState("");
+
+  const handleServiceTypeChange = (newType) => {
+    setServiceType(newType);
+    const newMin = getMinBookingDateString(newType);
+    if (selectedDate < newMin) {
+      setSelectedDate(newMin);
+    }
+    setSelectedTime("");
+  };
 
   // Verificar si la fecha seleccionada cae domingo
   const isSunday = new Date(selectedDate + "T00:00:00").getDay() === 0;
@@ -38,7 +60,27 @@ export default function AgendarCita() {
   const [clientName, setClientName] = useState("");
   const [clientPhone, setClientPhone] = useState("");
   const [clientEmail, setClientEmail] = useState("");
-  const [observation, setObservation] = useState("");
+  const [observation, setObservation] = useState(() =>
+    gemaParam
+      ? `Consulta con gemólogo sobre: ${gemaParam}${certParam ? ` (Certificado: ${certParam})` : ""}`
+      : ""
+  );
+
+  // Sincronizar si cambian los query params en la URL
+  useEffect(() => {
+    if (isGemologoFromUrl) {
+      setServiceType("gemologo");
+      const newMin = getMinBookingDateString("gemologo");
+      setSelectedDate((prev) => (prev < newMin ? newMin : prev));
+      if (gemaParam) {
+        setObservation(
+          `Consulta con gemólogo sobre: ${gemaParam}${certParam ? ` (Certificado: ${certParam})` : ""}`
+        );
+      }
+    } else if (tipoParam === "asesoria") {
+      setServiceType("asesoria");
+    }
+  }, [isGemologoFromUrl, tipoParam, gemaParam, certParam]);
 
   // Estado de éxito
   const [confirmedCita, setConfirmedCita] = useState(null);
@@ -57,7 +99,11 @@ export default function AgendarCita() {
     e.preventDefault();
 
     if (selectedDate < minBookingDate) {
-      alert("Por favor selecciona una fecha válida a partir de mañana. Las citas de Asesoría General requieren al menos 1 día de anticipación.");
+      alert(
+        serviceType === "gemologo"
+          ? "Las citas con Gemólogo requieren al menos 3 días de anticipación para la preparación de instrumental y muestras."
+          : "Por favor selecciona una fecha válida a partir de mañana. Las citas de Asesoría General requieren al menos 1 día de anticipación."
+      );
       setSelectedDate(minBookingDate);
       setSelectedTime("");
       return;
@@ -77,8 +123,13 @@ export default function AgendarCita() {
       return;
     }
 
-    // Verificar si sigue libre en ese instante para Asesoría General
-    const check = isSlotBlocked(selectedSedeId, selectedDate, selectedTime, "asesoria");
+    const isGemologo = serviceType === "gemologo";
+    const resolvedServiceTitle = isGemologo
+      ? "Cita con Gemólogo"
+      : "Cita de Asesoría General (Aros y Joyería Fina)";
+
+    // Verificar si sigue libre en ese instante para este tipo de servicio
+    const check = isSlotBlocked(selectedSedeId, selectedDate, selectedTime, serviceType);
     if (check.blocked) {
       alert(`Lo sentimos, este horario acaba de ser reservado o bloqueado (${check.reason}). Por favor elige otra hora.`);
       setSelectedTime("");
@@ -89,14 +140,18 @@ export default function AgendarCita() {
       const newCita = await saveCita({
         sedeId: selectedSede.id,
         sedeName: selectedSede.name,
-        serviceType: "asesoria",
-        serviceTitle: "Cita de Asesoría General (Aros y Joyería Fina)",
+        serviceType,
+        serviceTitle: resolvedServiceTitle,
         date: selectedDate,
         time: selectedTime,
         clientName: clientName.trim(),
         clientPhone: clientPhone.trim(),
         clientEmail: clientEmail.trim(),
-        observation: observation.trim() || "Asesoría general en joyería fina.",
+        observation:
+          observation.trim() ||
+          (isGemologo
+            ? "Consulta especializada con gemólogo certificado."
+            : "Asesoría general en joyería fina."),
       });
       setConfirmedCita(newCita);
     } catch (error) {
@@ -106,7 +161,8 @@ export default function AgendarCita() {
 
   const getWhatsAppMessageUrl = () => {
     if (!confirmedCita) return "#";
-    const msg = `¡Hola Platino Perú! Acabo de agendar una cita.%0A%0A*Código de Cita:* ${confirmedCita.id}%0A*Sede:* ${confirmedCita.sedeName}%0A*Servicio:* ${confirmedCita.serviceTitle}%0A*Fecha:* ${confirmedCita.date}%0A*Hora:* ${confirmedCita.time}%0A*Cliente:* ${confirmedCita.clientName}%0A*Teléfono:* ${confirmedCita.clientPhone}%0A*Observación:* ${encodeURIComponent(confirmedCita.observation)}`;
+    const sedeLabel = confirmedCita.sedeName || selectedSede.name;
+    const msg = `¡Hola Platino Perú! Acabo de agendar una cita.%0A%0A*Código de Cita:* ${confirmedCita.id}%0A*Sede:* ${sedeLabel}%0A*Servicio:* ${confirmedCita.serviceTitle}%0A*Fecha:* ${confirmedCita.date}%0A*Hora:* ${confirmedCita.time}%0A*Cliente:* ${confirmedCita.clientName}%0A*Teléfono:* ${confirmedCita.clientPhone}%0A*Observación:* ${encodeURIComponent(confirmedCita.observation)}`;
     return `https://wa.me/${selectedSede.whatsapp.replace("+", "")}?text=${msg}`;
   };
 
@@ -124,13 +180,13 @@ export default function AgendarCita() {
               Código de Reserva: {confirmedCita.id}
             </span>
             <p style={{ color: "#5d6761", fontSize: "14px", marginBottom: "24px" }}>
-              Hemos registrado tu cita en <strong>{confirmedCita.sedeName}</strong>. Te esperamos para brindarte una atención exclusiva.
+              Hemos registrado tu cita en <strong>{confirmedCita.sedeName || selectedSede.name}</strong>. Te esperamos para brindarte una atención exclusiva.
             </p>
 
             <div className="success-details-box">
               <div className="success-line">
                 <span className="success-label">Sede:</span>
-                <span className="success-val">{confirmedCita.sedeName} ({selectedSede.address})</span>
+                <span className="success-val">{confirmedCita.sedeName || selectedSede.name} ({selectedSede.address})</span>
               </div>
               <div className="success-line">
                 <span className="success-label">Servicio:</span>
@@ -196,10 +252,16 @@ export default function AgendarCita() {
       <div className="booking-container">
         {/* Encabezado */}
         <div className="booking-header">
-          <span className="booking-eyebrow">Atención Exclusiva</span>
-          <h1 className="booking-title">Agenda tu Cita en Joyería</h1>
+          <span className="booking-eyebrow">
+            {serviceType === "gemologo" ? "GemLab · Atención Especializada" : "Atención Exclusiva"}
+          </span>
+          <h1 className="booking-title">
+            {serviceType === "gemologo" ? "Agenda tu Cita con el Gemólogo" : "Agenda tu Cita en Joyería"}
+          </h1>
           <p className="booking-subtitle">
-            Selecciona tu sede favorita en Lima, el tipo de asesoría personalizada y el horario que más te convenga.
+            {serviceType === "gemologo"
+              ? "Reserva una sesión presencial con nuestro gemólogo certificado para evaluar gemas, certificaciones GIA/IGI/GRA y recibir asesoría técnica personalizada."
+              : "Selecciona tu sede favorita en Lima, el tipo de asesoría personalizada y el horario que más te convenga."}
           </p>
         </div>
 
@@ -239,20 +301,76 @@ export default function AgendarCita() {
             </div>
           </div>
 
-          {/* PASO 2: FECHA Y HORA DE ASESORÍA GENERAL */}
+          {/* PASO 2: TIPO DE SERVICIO (GEMOLOGÍA VS ASESORÍA) */}
           <div className="booking-section-block">
             <h3 className="booking-section-title">
-              <span className="step-number">2</span> Fecha y Hora de Atención
+              <span className="step-number">2</span> Tipo de Cita
             </h3>
             <p className="booking-section-desc">
-              Atención personalizada para asesoría en joyería fina, alianzas de boda y anillos de compromiso. De Lunes a Sábado de 10:00 am a 7:00 pm (Refrigerio de 1:30 pm a 2:50 pm).
+              Elige el enfoque principal de tu visita:
+            </p>
+
+            <div className="service-type-grid">
+              {/* Opción 1: Gemología (3 días de anticipación) */}
+              <button
+                type="button"
+                className={`service-type-btn ${serviceType === "gemologo" ? "selected" : ""}`}
+                onClick={() => handleServiceTypeChange("gemologo")}
+              >
+                <div className="service-icon-circle">
+                  <i className="bi bi-gem"></i>
+                </div>
+                <div>
+                  <span className="service-anticipacion-tag gemologo">
+                    <i className="bi bi-clock-history"></i> Mínimo 3 días de anticipación
+                  </span>
+                  <h4 className="service-info-title">Cita con Gemólogo</h4>
+                  <p className="service-info-desc">
+                    Asesoría técnica y gemológica especializada: certificación GIA/IGI/GRA, análisis de diamantes y moissanitas, quilates, pureza y selección de cortes y gemas.
+                  </p>
+                </div>
+              </button>
+
+              {/* Opción 2: Asesoría General (1 día de anticipación) */}
+              <button
+                type="button"
+                className={`service-type-btn ${serviceType === "asesoria" ? "selected" : ""}`}
+                onClick={() => handleServiceTypeChange("asesoria")}
+              >
+                <div className="service-icon-circle">
+                  <i className="bi bi-heart"></i>
+                </div>
+                <div>
+                  <span className="service-anticipacion-tag general">
+                    <i className="bi bi-clock-history"></i> 1 día de anticipación (desde mañana)
+                  </span>
+                  <h4 className="service-info-title">Cita de Asesoría General</h4>
+                  <p className="service-info-desc">
+                    Orientación para aros de matrimonio, anillos de compromiso y promesa, regalos de aniversario, catálogo exclusivo y prueba de medidas en tienda.
+                  </p>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          {/* PASO 3: FECHA Y HORA */}
+          <div className="booking-section-block">
+            <h3 className="booking-section-title">
+              <span className="step-number">3</span> Fecha y Hora de Atención
+            </h3>
+            <p className="booking-section-desc">
+              Atención de Lunes a Sábado de 10:00 am a 7:00 pm (Refrigerio de 1:30 pm a 2:50 pm). Los horarios bloqueados no están disponibles.
             </p>
 
             <div className="datetime-container">
               {/* Selector de Fecha */}
               <div className="date-picker-box">
                 <label htmlFor="cita-date">
-                  <i className="bi bi-calendar3"></i> Fecha de la cita (a partir de mañana):
+                  <i className="bi bi-calendar3"></i> Fecha de la cita (
+                  {serviceType === "gemologo"
+                    ? "mínimo 3 días de anticipación"
+                    : "mínimo 1 día de anticipación, a partir de mañana"}
+                  ):
                 </label>
                 <input
                   id="cita-date"
@@ -262,7 +380,11 @@ export default function AgendarCita() {
                   onChange={(e) => {
                     const val = e.target.value;
                     if (val < minBookingDate) {
-                      alert("Las citas de Asesoría General deben reservarse con al menos 1 día de anticipación (a partir de mañana).");
+                      alert(
+                        serviceType === "gemologo"
+                          ? "Las citas con Gemólogo requieren al menos 3 días de anticipación para la preparación de instrumental y muestras."
+                          : "Las citas de Asesoría General deben reservarse con al menos 1 día de anticipación (a partir de mañana)."
+                      );
                       setSelectedDate(minBookingDate);
                       setSelectedTime("");
                       return;
@@ -278,7 +400,9 @@ export default function AgendarCita() {
                   required
                 />
                 <span className="form-field-hint">
-                  ⏳ Citas de Asesoría General disponibles a partir de mañana ({minBookingDate}).
+                  {serviceType === "gemologo"
+                    ? `⏳ Citas con Gemólogo disponibles a partir del ${minBookingDate} (3 días de anticipación requeridos).`
+                    : `⏳ Citas de Asesoría General disponibles a partir de mañana (${minBookingDate}).`}
                 </span>
               </div>
 
@@ -307,7 +431,7 @@ export default function AgendarCita() {
                   <>
                     <div className="slots-grid">
                       {TIME_SLOTS.map((slot) => {
-                        const blockCheck = isSlotBlocked(selectedSedeId, selectedDate, slot, "asesoria");
+                        const blockCheck = isSlotBlocked(selectedSedeId, selectedDate, slot, serviceType);
                         const isSelected = selectedTime === slot;
 
                         return (
@@ -324,7 +448,7 @@ export default function AgendarCita() {
                             {slot}
                             {blockCheck.blocked && (
                               <span className="slot-status-hint">
-                                Bloqueado
+                                {serviceType === "gemologo" ? "No disponible" : "Bloqueado"}
                               </span>
                             )}
                           </button>
@@ -342,10 +466,10 @@ export default function AgendarCita() {
             </div>
           </div>
 
-          {/* PASO 3: DATOS DEL CLIENTE Y OBSERVACIÓN */}
+          {/* PASO 4: DATOS DEL CLIENTE Y OBSERVACIÓN */}
           <div className="booking-section-block">
             <h3 className="booking-section-title">
-              <span className="step-number">3</span> Tus Datos y Observación
+              <span className="step-number">4</span> Tus Datos y Observación
             </h3>
             <p className="booking-section-desc">
               Ingresa tus datos para confirmar tu cita y cuéntanos qué deseas consultar.
@@ -395,13 +519,13 @@ export default function AgendarCita() {
                 </label>
                 <textarea
                   id="client-obs"
-                  placeholder="Escribe aquí para qué es tu cita (ej. Me gustaría ver opciones de sortijas de compromiso en corte redondo, cotizar aros de boda en oro blanco, ver diamantes certificados, etc.)"
+                  placeholder="Escribe aquí para qué es tu cita (ej. Me gustaría ver opciones de sortijas de compromiso en corte redondo, cotizar aros de boda en oro blanco, evaluar diamantes o gemas certificadas, etc.)"
                   value={observation}
                   onChange={(e) => setObservation(e.target.value)}
                   rows={3}
                 ></textarea>
                 <span className="form-field-hint">
-                  Esta observación le permitirá a tu asesor preparar las piezas ideales para tu visita.
+                  Esta observación le permitirá al gemólogo o asesor preparar las piezas ideales para tu visita.
                 </span>
               </div>
             </div>
@@ -418,7 +542,7 @@ export default function AgendarCita() {
               disabled={!selectedTime}
               className="btn-book-submit"
             >
-              Confirmar y Agendar Cita
+              {serviceType === "gemologo" ? "Confirmar Cita con Gemólogo" : "Confirmar y Agendar Cita"}
             </button>
           </div>
         </form>

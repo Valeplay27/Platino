@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { formatPrice } from "../data/products";
 import { getAssetUrl } from "../utils/assetHelper";
 import { PERU_DEPARTMENTS, calculateShippingCost } from "../data/peruLocations";
+import { DEFAULT_SHIPPING_CONFIG } from "../services/shippingService";
+import { loadRemoteData } from "../services/remoteData";
 import { isItemGemstone } from "../services/gemstonesService";
 
 function Cart({ cart, updateQuantity }) {
@@ -15,6 +17,16 @@ function Cart({ cart, updateQuantity }) {
   const [sedeRecojo, setSedeRecojo] = useState("Sede Miraflores - Av. Larco 345 (Multicentro)");
   const [selectedDepartment, setSelectedDepartment] = useState("Lima");
   const [shippingDest, setShippingDest] = useState("");
+  const [, setShippingRevision] = useState(0);
+
+  useEffect(() => {
+    const handleShippingUpdate = () => setShippingRevision((r) => r + 1);
+    window.addEventListener("platino_shipping_updated", handleShippingUpdate);
+    loadRemoteData("shipping_config", DEFAULT_SHIPPING_CONFIG)
+      .then(() => setShippingRevision((r) => r + 1))
+      .catch(() => {});
+    return () => window.removeEventListener("platino_shipping_updated", handleShippingUpdate);
+  }, []);
 
   const shippingCost = calculateShippingCost({
     isGemOnly,

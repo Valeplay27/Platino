@@ -317,11 +317,13 @@ export default function Product({ addToCart }) {
 
   const [selectedGemType, setSelectedGemType] = useState(() => COMPROMISO_GEM_TYPES[0]);
   const [engravingText, setEngravingText] = useState("");
-  const [knowsSize, setKnowsSize] = useState(true);
+  const [knowsSize, setKnowsSize] = useState(false);
+  const [sizeValidationError, setSizeValidationError] = useState(false);
 
   useEffect(() => {
     setCurrentStep(1);
-    setKnowsSize(true);
+    setKnowsSize(false);
+    setSizeValidationError(false);
     const availGems = getProductGemTypes(product);
     setSelectedGemType(availGems?.[0] || COMPROMISO_GEM_TYPES[0]);
     setEngravingText("");
@@ -344,6 +346,32 @@ export default function Product({ addToCart }) {
   const [selectedSizeVaron, setSelectedSizeVaron] = useState("asesor");
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
   const [sizeGuideTab, setSizeGuideTab] = useState(isAros ? "ambos" : "dama");
+
+  const isSizeMissingWhenKnown =
+    !isAccesorio &&
+    Boolean(
+      knowsSize &&
+        (isCompromisoOrPromesa
+          ? !selectedSizeDama || selectedSizeDama === "asesor"
+          : isAros
+          ? !selectedSizeDama ||
+            selectedSizeDama === "asesor" ||
+            !selectedSizeVaron ||
+            selectedSizeVaron === "asesor"
+          : !selectedSizeDama || selectedSizeDama === "asesor")
+    );
+
+  const handleTryAdvanceToStep = (targetStep) => {
+    if (targetStep > 1 && isSizeMissingWhenKnown) {
+      setSizeValidationError(true);
+      setCurrentStep(1);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    setSizeValidationError(false);
+    setCurrentStep(targetStep);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   // Gemas configuradas por el modelo y administradas dinámicamente
   const configuredGemShapes = useMemo(() => {
@@ -536,9 +564,20 @@ export default function Product({ addToCart }) {
 
   const carePlusPrice = platinoCareConfig?.plus?.price ?? 90;
 
+  const selectedGemTypeDelta = selectedGemType?.isQuoteOnly ? 0 : (selectedGemType?.priceDelta || 0);
+
   const currentGeneralPrice = useMemo(() => {
-    return currentMetalPrice + selectedSizePriceAdjustment + (platinoCarePlan === "plus" && !isAccesorio ? carePlusPrice : 0) + selectedGemShapePriceDelta + (selectedPresentationObj?.price || 0);
-  }, [currentMetalPrice, selectedSizePriceAdjustment, platinoCarePlan, isAccesorio, carePlusPrice, selectedGemShapePriceDelta, selectedPresentationObj?.price]);
+    const hasGems = product.hasGemSelection && !isAccesorio;
+    return Math.max(
+      0,
+      currentMetalPrice +
+        selectedSizePriceAdjustment +
+        (platinoCarePlan === "plus" && !isAccesorio ? carePlusPrice : 0) +
+        (hasGems ? selectedGemTypeDelta : 0) +
+        selectedGemShapePriceDelta +
+        (selectedPresentationObj?.price || 0)
+    );
+  }, [currentMetalPrice, selectedSizePriceAdjustment, platinoCarePlan, isAccesorio, carePlusPrice, product.hasGemSelection, selectedGemTypeDelta, selectedGemShapePriceDelta, selectedPresentationObj?.price]);
 
   const displayedGeneralPrice = useMemo(() => {
     const isBoxStep = (!product.hasGemSelection || isAccesorio) ? currentStep >= 2 : currentStep >= 3;
@@ -547,16 +586,17 @@ export default function Product({ addToCart }) {
       return currentMetalPrice + selectedSizePriceAdjustment;
     }
     if (currentStep === 2 && hasGems) {
-      return currentMetalPrice + selectedSizePriceAdjustment + selectedGemShapePriceDelta;
+      return Math.max(0, currentMetalPrice + selectedSizePriceAdjustment + selectedGemTypeDelta + selectedGemShapePriceDelta);
     }
-    return (
+    return Math.max(
+      0,
       currentMetalPrice +
-      selectedSizePriceAdjustment +
-      (platinoCarePlan === "plus" && !isAccesorio ? carePlusPrice : 0) +
-      (hasGems ? selectedGemShapePriceDelta : 0) +
-      (isBoxStep ? (selectedPresentationObj?.price || 0) : 0)
+        selectedSizePriceAdjustment +
+        (platinoCarePlan === "plus" && !isAccesorio ? carePlusPrice : 0) +
+        (hasGems ? selectedGemTypeDelta + selectedGemShapePriceDelta : 0) +
+        (isBoxStep ? (selectedPresentationObj?.price || 0) : 0)
     );
-  }, [currentStep, currentMetalPrice, selectedSizePriceAdjustment, platinoCarePlan, isAccesorio, carePlusPrice, selectedGemShapePriceDelta, selectedPresentationObj?.price, product.hasGemSelection]);
+  }, [currentStep, currentMetalPrice, selectedSizePriceAdjustment, platinoCarePlan, isAccesorio, carePlusPrice, selectedGemTypeDelta, selectedGemShapePriceDelta, selectedPresentationObj?.price, product.hasGemSelection]);
 
 
   // Acordeón de FAQs
@@ -703,11 +743,23 @@ export default function Product({ addToCart }) {
   };
 
   const handleChooseFeatures = () => {
+    if (isSizeMissingWhenKnown) {
+      setSizeValidationError(true);
+      setCurrentStep(1);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
     setSummaryModalOpen(true);
   };
 
   const handleAddToCartDirect = (options = {}) => {
     if (!addToCart) return;
+    if (isSizeMissingWhenKnown) {
+      setSizeValidationError(true);
+      setCurrentStep(1);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
     try {
       const skipConfirmation = options === true || options?.skipConfirmation === true;
       const openCartDrawer = options?.openCartDrawer !== false;
@@ -726,6 +778,7 @@ export default function Product({ addToCart }) {
       const safeImage = mainImage || product?.image || "/images/cat-compromiso.jpg";
 
       if (isCompromisoOrPromesa) {
+        const needsAdviceCompromiso = selectedSizeDama === "asesor" || !selectedSizeDama;
         const customProduct = {
           ...product,
           selectedMetal: safeMetalName,
@@ -733,24 +786,34 @@ export default function Product({ addToCart }) {
           metalPrice: currentMetalPrice,
           selectedShape: safeShapeName,
           selectedGemShape: safeShapeName,
+          shape: safeShapeName,
           shapePrice: selectedGemShapePriceDelta || 0,
-          selectedSize: selectedSizeDama === "asesor" ? "Asesoría de medida" : `Talla ${selectedSizeDama} Nacional`,
-          size: selectedSizeDama === "asesor" ? "Asesoría de medida" : `Talla ${selectedSizeDama} Nacional`,
+          selectedSize: needsAdviceCompromiso ? "Asesoría de medida" : `Talla ${selectedSizeDama} Nacional`,
+          size: needsAdviceCompromiso ? "Asesoría de medida" : `Talla ${selectedSizeDama} Nacional`,
+          knowsSize: !needsAdviceCompromiso,
+          needsSizeAdvice: needsAdviceCompromiso,
           selectedGemstone: safeGemName,
           gemstone: safeGemName,
           gemPrice: selectedGemType?.priceDelta || 0,
           selectedPresentation: safePresentationName,
+          presentation: safePresentationName,
           presentationPrice: safePresentationPrice,
           sizePriceAdjustment: selectedSizePriceAdjustment,
           hasEngraving: Boolean(hasEngraving),
           engraving: hasEngraving ? (engravingText ? `Sí: "${engravingText}"` : "Sí (A coordinar)") : null,
-          needsSizeAdvice: selectedSizeDama === "asesor",
+          platinoCarePlan: platinoCarePlan || "cortesia",
+          platinoCareTitle: platinoCarePlan === "plus" ? "Platino Care + (Premium)" : "Platino Care Cortesía",
           price: totalCompromisoPrice || currentMetalPrice || Number(product?.price) || 0,
           image: safeImage,
         };
         addToCart(customProduct, { skipConfirmation, openCartDrawer });
         return;
       }
+
+      const needsAdviceGeneral =
+        !isAccesorio &&
+        ((isAros && targetGender === "ambos" && (selectedSizeDama === "asesor" || selectedSizeVaron === "asesor")) ||
+          (targetGender === "varon" ? selectedSizeVaron === "asesor" : selectedSizeDama === "asesor"));
 
       const customProduct = {
         ...product,
@@ -759,6 +822,7 @@ export default function Product({ addToCart }) {
         metalPrice: currentMetalPrice,
         selectedShape: product?.hasGemSelection ? safeShapeName : undefined,
         selectedGemShape: product?.hasGemSelection ? safeShapeName : undefined,
+        shape: product?.hasGemSelection ? safeShapeName : undefined,
         shapePrice: selectedGemShapePriceDelta || 0,
         selectedSize: !isAccesorio
           ? (isAros && targetGender === "ambos"
@@ -774,23 +838,22 @@ export default function Product({ addToCart }) {
             ? `Varón: ${selectedSizeVaron === "asesor" ? "Asesoría de medida" : selectedSizeVaron}`
             : `Mujer: ${selectedSizeDama === "asesor" ? "Asesoría de medida" : selectedSizeDama}`)
           : undefined,
-        selectedGemstone: product?.hasGemSelection && !isAccesorio ? safeShapeName : undefined,
-        gemstone: product?.hasGemSelection && !isAccesorio ? safeShapeName : undefined,
+        knowsSize: isAccesorio ? null : !needsAdviceGeneral,
+        selectedGemstone: !isAccesorio ? (product?.hasGemSelection ? safeGemName : (product?.gem || undefined)) : undefined,
+        gemstone: !isAccesorio ? (product?.hasGemSelection ? safeGemName : (product?.gem || undefined)) : undefined,
         hasEngraving: Boolean(hasEngraving && !isAccesorio),
-        engraving: hasEngraving && !isAccesorio ? "Sí solicita (Personalización por WhatsApp)" : null,
-        needsSizeAdvice:
-          !isAccesorio &&
-          ((isAros && targetGender === "ambos" && (selectedSizeDama === "asesor" || selectedSizeVaron === "asesor")) ||
-          (targetGender === "varon" ? selectedSizeVaron === "asesor" : selectedSizeDama === "asesor")),
+        engraving: hasEngraving && !isAccesorio ? (engravingText ? `Sí: "${engravingText}"` : "Sí solicita (Personalización por WhatsApp)") : null,
+        needsSizeAdvice: needsAdviceGeneral,
         stockUnits: currentTotalStock,
         deliveryDays: shouldShowDelivery ? deliveryDays : undefined,
         estimatedDeliveryDate: shouldShowDelivery ? deliveryDateFormatted : undefined,
         selectedPresentation: safePresentationName,
+        presentation: safePresentationName,
         presentationPrice: safePresentationPrice,
         sizePriceAdjustment: selectedSizePriceAdjustment,
         platinoCarePlan: platinoCarePlan,
         platinoCareTitle: platinoCarePlan === "plus" ? "Platino Care + (Premium)" : "Platino Care Cortesía",
-        price: currentMetalPrice + selectedSizePriceAdjustment + (platinoCarePlan === "plus" && !isAccesorio ? carePlusPrice : 0) + (selectedGemShapePriceDelta || 0) + safePresentationPrice,
+        price: currentGeneralPrice,
         image: safeImage,
       };
       addToCart(customProduct, { skipConfirmation, openCartDrawer });
@@ -806,7 +869,7 @@ export default function Product({ addToCart }) {
 
   const getWhatsAppMessageUrl = (sedeId = selectedOrderSede) => {
     const isMiraflores = sedeId === "miraflores";
-    const phone = isMiraflores ? "51927943262" : "51927357217";
+    const phone = isMiraflores ? "51984281116" : "51927943262";
     const sedeName = isMiraflores ? "Sede Miraflores (Av. Larco 345)" : "Sede Lima Centro (Jr. de la Unión 446)";
     let sizeDetails = "";
     if (isAros && targetGender === "ambos") {
@@ -867,140 +930,6 @@ export default function Product({ addToCart }) {
 
   return (
     <div className="product-detail-page">
-      {/* ========================================================
-          1. BARRA DE PASOS SUPERIOR (CONFIGURATOR HEADER)
-          ======================================================== */}
-      {!isCompromisoOrPromesa && !isAccesorio && (
-      <nav className="configurator-steps-header" aria-label="Progreso de configuración">
-        <div className="configurator-steps-container">
-          <div className="configurator-brand-tag">
-            <i className="bi bi-gem"></i>
-            <span>{isAccesorio ? "Elige tu modelo" : "Diseña tu anillo"}</span>
-          </div>
-
-          <div className="configurator-steps-list">
-            {isAccesorio ? (
-              <>
-                <button
-                  type="button"
-                  className={`config-step-item ${currentStep === 1 ? "active" : ""}`}
-                  onClick={() => {
-                    setCurrentStep(1);
-                    window.scrollTo({ top: 120, behavior: "smooth" });
-                  }}
-                >
-                  <span className="config-step-number">1</span>
-                  <div className="config-step-info">
-                    <span className="config-step-title">SELECCIÓN DE DISEÑO</span>
-                    <span className="config-step-sub">{product.name}</span>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  className={`config-step-item ${currentStep === 2 ? "active" : ""}`}
-                  onClick={() => {
-                    setCurrentStep(2);
-                    window.scrollTo({ top: 120, behavior: "smooth" });
-                  }}
-                >
-                  <span className="config-step-number">2</span>
-                  <div className="config-step-info">
-                    <span className="config-step-title">ELIGE LA PRESENTACIÓN</span>
-                    <span className="config-step-sub">Estuche y Empaque</span>
-                  </div>
-                </button>
-              </>
-            ) : !product.hasGemSelection ? (
-              <>
-                <button
-                  type="button"
-                  className={`config-step-item ${currentStep === 1 ? "active" : ""}`}
-                  onClick={() => {
-                    setCurrentStep(1);
-                    window.scrollTo({ top: 120, behavior: "smooth" });
-                  }}
-                >
-                  <span className="config-step-number">1</span>
-                  <div className="config-step-info">
-                    <span className="config-step-title">Características</span>
-                    <span className="config-step-sub">{selectedMetal?.name || product.name}</span>
-                  </div>
-                  <i className="bi bi-circle config-step-icon"></i>
-                </button>
-
-                <button
-                  type="button"
-                  className={`config-step-item ${currentStep === 2 ? "active" : ""}`}
-                  onClick={() => {
-                    setCurrentStep(2);
-                    window.scrollTo({ top: 120, behavior: "smooth" });
-                  }}
-                >
-                  <span className="config-step-number">2</span>
-                  <div className="config-step-info">
-                    <span className="config-step-title">Complementos</span>
-                    <span className="config-step-sub">{platinoCarePlan === "plus" ? "Platino Care +" : "Platino Care & Estuche"}</span>
-                  </div>
-                  <i className="bi bi-shield-check config-step-icon"></i>
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className={`config-step-item ${currentStep === 1 ? "active" : ""}`}
-                  onClick={() => {
-                    setCurrentStep(1);
-                    window.scrollTo({ top: 120, behavior: "smooth" });
-                  }}
-                >
-                  <span className="config-step-number">1</span>
-                  <div className="config-step-info">
-                    <span className="config-step-title">Características</span>
-                    <span className="config-step-sub">{selectedMetal?.name || product.name}</span>
-                  </div>
-                  <i className="bi bi-circle config-step-icon"></i>
-                </button>
-
-                <button
-                  type="button"
-                  className={`config-step-item ${currentStep === 2 ? "active" : ""}`}
-                  onClick={() => {
-                    setCurrentStep(2);
-                    window.scrollTo({ top: 120, behavior: "smooth" });
-                  }}
-                >
-                  <span className="config-step-number">2</span>
-                  <div className="config-step-info">
-                    <span className="config-step-title">Elige tu Gema</span>
-                    <span className="config-step-sub">{selectedGemShape?.name || "Redondo"}</span>
-                  </div>
-                  <i className="bi bi-gem config-step-icon"></i>
-                </button>
-
-                <button
-                  type="button"
-                  className={`config-step-item ${currentStep === 3 ? "active" : ""}`}
-                  onClick={() => {
-                    setCurrentStep(3);
-                    window.scrollTo({ top: 120, behavior: "smooth" });
-                  }}
-                >
-                  <span className="config-step-number">3</span>
-                  <div className="config-step-info">
-                    <span className="config-step-title">Complementos</span>
-                    <span className="config-step-sub">{platinoCarePlan === "plus" ? "Platino Care +" : "Platino Care & Estuche"}</span>
-                  </div>
-                  <i className="bi bi-box-seam config-step-icon"></i>
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-      </nav>
-      )}
-
       {/* ========================================================
           2. DETALLE PRINCIPAL DEL PRODUCTO (2 COLUMNAS)
           ======================================================== */}
@@ -1174,10 +1103,10 @@ export default function Product({ addToCart }) {
         </div>
 
         {/* Columna Derecha: Configurador */}
-        <div className={`product-config-side ${isCompromisoOrPromesa ? "product-config-side-compromiso" : ""}`}>
+        <div className={`product-config-side ${!isAccesorio ? "product-config-side-compromiso" : ""}`}>
           <div className="config-header-row">
             <div className="config-title-row">
-              <h1 className="config-product-title">{fixMojibake(product.name?.replace(/Plata\s*\|\s*/i, "") || product.name)}</h1>
+              <h1 className="config-product-title">{fixMojibake(product.name)}</h1>
               <button
                 type="button"
                 className={`btn-favoritos ${isFavorite ? "active" : ""}`}
@@ -1210,6 +1139,10 @@ export default function Product({ addToCart }) {
             <CompromisoConfigurator
               currentStep={currentStep}
               setCurrentStep={setCurrentStep}
+              knowsSize={knowsSize}
+              setKnowsSize={setKnowsSize}
+              sizeValidationError={sizeValidationError}
+              setSizeValidationError={setSizeValidationError}
               product={product}
               productStock={productStock}
               isAdmin={isAdmin}
@@ -1243,7 +1176,6 @@ export default function Product({ addToCart }) {
                     <span style={{ fontSize: "11px", fontWeight: "800", letterSpacing: "0.08em", color: "#0f2a24", textTransform: "uppercase" }}>
                       SELECCIÓN DE METAL:
                     </span>
-                    <span style={{ fontSize: "12px", color: "#55645c", fontWeight: "600" }}>{selectedMetal?.name}</span>
                   </div>
                   <div className="metal-swatches-row">
                     {product.availableMetals.map((metal) => {
@@ -1261,6 +1193,9 @@ export default function Product({ addToCart }) {
                       );
                     })}
                   </div>
+                  <span style={{ display: "block", marginTop: "8px", fontSize: "12.5px", color: "#55645c", fontWeight: "600" }}>
+                    {selectedMetal?.name}
+                  </span>
                 </div>
               )}
 
@@ -1562,17 +1497,16 @@ export default function Product({ addToCart }) {
               ======================================================== */}
           {currentStep === 1 && (
             <div className="step-pane step-pane-1">
-              <div className="step-mini-header">
-                <span className="step-tag-pill">Paso 1 de {totalConfigSteps}</span>
-                <h3 className="step-heading-text">Personaliza las Características</h3>
+              <div className="step-progress-inline">
+                <span className="step-progress-tag">{product.hasGemSelection && !isAccesorio ? "PASO 1 DE 3" : "PASO 1 DE 2"}</span>
+                <div className="step-progress-line"></div>
               </div>
 
               {/* 1. SELECCIÓN DE METAL */}
               {product.availableMetals && (
-                <div className="config-block">
-                  <div className="config-block-header">
-                    <span className="config-block-title">Selección de Metal</span>
-                    <i className="bi bi-chevron-down" style={{ fontSize: "11px" }}></i>
+                <div className="config-block-clean">
+                  <div className="config-block-header-inline">
+                    <span className="config-block-title-bold">SELECCIÓN DE METAL</span>
                   </div>
 
                   <div className="metal-swatches-row">
@@ -1594,7 +1528,9 @@ export default function Product({ addToCart }) {
                       );
                     })}
                   </div>
-                  <span className="metal-selected-name">{selectedMetal.name}</span>
+                  <span className="config-block-value-text" style={{ display: "block", marginTop: "8px" }}>
+                    {selectedMetal.name}
+                  </span>
                 </div>
               )}
 
@@ -1640,6 +1576,7 @@ export default function Product({ addToCart }) {
                             setKnowsSize(false);
                             setSelectedSizeDama("asesor");
                             setSelectedSizeVaron("asesor");
+                            setSizeValidationError(false);
                           }}
                           style={{ accentColor: "#113B3A", width: "17px", height: "17px", cursor: "pointer" }}
                         />
@@ -1656,7 +1593,7 @@ export default function Product({ addToCart }) {
                         <div className="config-block-header double-sizes-header-bar">
                           <div className="double-sizes-header-title-box">
                             <i className="bi bi-hearts" style={{ color: "#c5a059", fontSize: "16px" }}></i>
-                            <span className="config-block-title">Tallas del Par de Aros</span>
+                            <span className="config-block-title">Tallas del Par de Aros <span style={{ color: "#dc2626" }}>*</span></span>
                             <span className="double-sizes-header-badge">Dama & Varón</span>
                           </div>
                           <div className="double-sizes-header-actions">
@@ -1684,10 +1621,25 @@ export default function Product({ addToCart }) {
                             </label>
                             <select
                               value={selectedSizeDama}
-                              onChange={(e) => setSelectedSizeDama(e.target.value)}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setSelectedSizeDama(val);
+                                if (val && val !== "asesor" && selectedSizeVaron && selectedSizeVaron !== "asesor") {
+                                  setSizeValidationError(false);
+                                }
+                              }}
                               className="select-talla-dropdown"
+                              style={
+                                sizeValidationError && (!selectedSizeDama || selectedSizeDama === "asesor")
+                                  ? {
+                                      borderColor: "#dc2626",
+                                      background: "#fef2f2",
+                                      boxShadow: "0 0 0 3px rgba(220, 38, 38, 0.12)",
+                                    }
+                                  : undefined
+                              }
                             >
-                              <option value="asesor">¿No sabes tu talla? Solicitar asesoramiento de medida</option>
+                              <option value="asesor">— Selecciona la talla Dama (Obligatorio) —</option>
                               {DAMA_SIZES.map((sz) => {
                                 const avail = getSizeAvailability(productStock, "dama", sz.number);
                                 return (
@@ -1708,10 +1660,25 @@ export default function Product({ addToCart }) {
                             </label>
                             <select
                               value={selectedSizeVaron}
-                              onChange={(e) => setSelectedSizeVaron(e.target.value)}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setSelectedSizeVaron(val);
+                                if (val && val !== "asesor" && selectedSizeDama && selectedSizeDama !== "asesor") {
+                                  setSizeValidationError(false);
+                                }
+                              }}
                               className="select-talla-dropdown"
+                              style={
+                                sizeValidationError && (!selectedSizeVaron || selectedSizeVaron === "asesor")
+                                  ? {
+                                      borderColor: "#dc2626",
+                                      background: "#fef2f2",
+                                      boxShadow: "0 0 0 3px rgba(220, 38, 38, 0.12)",
+                                    }
+                                  : undefined
+                              }
                             >
-                              <option value="asesor">¿No sabes tu talla? Solicitar asesoramiento de medida</option>
+                              <option value="asesor">— Selecciona la talla Varón (Obligatorio) —</option>
                               {VARON_SIZES.map((sz) => {
                                 const avail = getSizeAvailability(productStock, "varon", sz.number);
                                 return (
@@ -1723,6 +1690,29 @@ export default function Product({ addToCart }) {
                             </select>
                           </div>
                         </div>
+
+                        {sizeValidationError && isSizeMissingWhenKnown && (
+                          <div
+                            style={{
+                              marginTop: "10px",
+                              padding: "10px 12px",
+                              borderRadius: "10px",
+                              background: "#fef2f2",
+                              border: "1px solid #fecaca",
+                              color: "#b91c1c",
+                              fontSize: "12.5px",
+                              fontWeight: "600",
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "8px",
+                            }}
+                          >
+                            <i className="bi bi-exclamation-triangle-fill" style={{ fontSize: "14px", flexShrink: 0 }}></i>
+                            <span>
+                              Debes escoger obligatoriamente las tallas (Dama y Varón) para continuar con los siguientes pasos (o selecciona <strong>"No"</strong> si necesitas asesoría de medida).
+                            </span>
+                          </div>
+                        )}
 
                         <p className="size-price-note" style={{ marginTop: "10px", marginBottom: "14px" }}>
                           *Precio válido de la web: Tallas Americanas (4 al 8) o Tallas Nacionales (8 al 17). Otras medidas consulta para la cotización
@@ -1803,7 +1793,9 @@ export default function Product({ addToCart }) {
                       /* Para Anillos Solitarios o Casuales */
                       <div className="size-dropdown-section">
                         <div className="config-block-header">
-                          <span className="config-block-title">Talla Dama (05 al 27)</span>
+                          <span className="config-block-title">
+                            Talla Dama (05 al 27) <span style={{ color: "#dc2626" }}>*</span>
+                          </span>
                           <button
                             type="button"
                             className="link-guia-tallas"
@@ -1817,10 +1809,25 @@ export default function Product({ addToCart }) {
                         </div>
                         <select
                           value={selectedSizeDama}
-                          onChange={(e) => setSelectedSizeDama(e.target.value)}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setSelectedSizeDama(val);
+                            if (val && val !== "asesor") {
+                              setSizeValidationError(false);
+                            }
+                          }}
                           className="select-talla-dropdown"
+                          style={
+                            sizeValidationError && isSizeMissingWhenKnown
+                              ? {
+                                  borderColor: "#dc2626",
+                                  background: "#fef2f2",
+                                  boxShadow: "0 0 0 3px rgba(220, 38, 38, 0.12)",
+                                }
+                              : undefined
+                          }
                         >
-                          <option value="asesor">¿No sabes tu talla? Solicitar asesoramiento de medida</option>
+                          <option value="asesor">— Selecciona la talla de tu pareja (Obligatorio) —</option>
                           {DAMA_SIZES.map((sz) => {
                             const avail = getSizeAvailability(productStock, "dama", sz.number);
                             return (
@@ -1830,6 +1837,29 @@ export default function Product({ addToCart }) {
                             );
                           })}
                         </select>
+
+                        {sizeValidationError && isSizeMissingWhenKnown && (
+                          <div
+                            style={{
+                              marginTop: "8px",
+                              padding: "10px 12px",
+                              borderRadius: "10px",
+                              background: "#fef2f2",
+                              border: "1px solid #fecaca",
+                              color: "#b91c1c",
+                              fontSize: "12.5px",
+                              fontWeight: "600",
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "8px",
+                            }}
+                          >
+                            <i className="bi bi-exclamation-triangle-fill" style={{ fontSize: "14px", flexShrink: 0 }}></i>
+                            <span>
+                              Debes escoger una talla obligatoriamente para continuar con los siguientes pasos (o selecciona <strong>"No"</strong> si necesitas asesoría de medida).
+                            </span>
+                          </div>
+                        )}
 
                         <p className="size-price-note" style={{ marginTop: "10px", marginBottom: "14px" }}>
                           *Precio válido de la web: Tallas Americanas (4 al 8) o Tallas Nacionales (8 al 17). Otras medidas consulta para la cotización
@@ -1855,7 +1885,7 @@ export default function Product({ addToCart }) {
                       </div>
                       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
                         <a
-                          href={`https://wa.me/51927357217?text=${encodeURIComponent(`¡Hola Platino Perú (Sede Lima Centro)! Deseo recibir asesoramiento sobre las medidas para el modelo *${product.name}* en ${selectedMetal?.name || "Platino"}.`)}`}
+                          href={`https://wa.me/51927943262?text=${encodeURIComponent(`¡Hola Platino Perú (Sede Lima Centro)! Deseo recibir asesoramiento sobre las medidas para el modelo *${product.name}* en ${selectedMetal?.name || "Platino"}.`)}`}
                           target="_blank"
                           rel="noreferrer"
                           className="btn-size-whatsapp"
@@ -1879,7 +1909,7 @@ export default function Product({ addToCart }) {
                           <span>Lima Centro</span>
                         </a>
                         <a
-                          href={`https://wa.me/51927943262?text=${encodeURIComponent(`¡Hola Platino Perú (Sede Miraflores)! Deseo recibir asesoramiento sobre las medidas para el modelo *${product.name}* en ${selectedMetal?.name || "Platino"}.`)}`}
+                          href={`https://wa.me/51984281116?text=${encodeURIComponent(`¡Hola Platino Perú (Sede Miraflores)! Deseo recibir asesoramiento sobre las medidas para el modelo *${product.name}* en ${selectedMetal?.name || "Platino"}.`)}`}
                           target="_blank"
                           rel="noreferrer"
                           className="btn-size-whatsapp"
@@ -1910,23 +1940,23 @@ export default function Product({ addToCart }) {
 
               {/* 3. APARTADO DE GRABADO PERSONALIZADO EN LA JOYA */}
               {!isAccesorio && (
-                <div className="engraving-config-block">
-                  <div className="engraving-toggle-row">
-                    <span className="engraving-toggle-label">
-                      <i className="bi bi-pencil-square" style={{ color: "#c5a059", fontSize: "17px" }}></i>
+                <div className="engraving-custom-card">
+                  <div className="engraving-custom-row">
+                    <span className="engraving-custom-label">
+                      <i className="bi bi-pencil-square" style={{ color: "#c5a059", fontSize: "16px" }}></i>
                       <span>¿Deseas agregar grabado personalizado a tu joya?</span>
                     </span>
-                    <div className="engraving-yes-no-switch">
+                    <div className="engraving-switch-pill">
                       <button
                         type="button"
-                        className={`btn-yes-no ${hasEngraving ? "active" : ""}`}
+                        className={`switch-option ${hasEngraving ? "active" : ""}`}
                         onClick={() => setHasEngraving(true)}
                       >
                         SÍ
                       </button>
                       <button
                         type="button"
-                        className={`btn-yes-no ${!hasEngraving ? "active" : ""}`}
+                        className={`switch-option ${!hasEngraving ? "active" : ""}`}
                         onClick={() => setHasEngraving(false)}
                       >
                         NO
@@ -1935,9 +1965,19 @@ export default function Product({ addToCart }) {
                   </div>
 
                   {hasEngraving && (
-                    <div className="engraving-whatsapp-notice">
-                      <i className="bi bi-whatsapp"></i>
-                      <span>¡Excelente elección! La personalización del texto y estilo se coordinará directamente por WhatsApp.</span>
+                    <div className="engraving-input-box">
+                      <input
+                        type="text"
+                        placeholder="Texto para el grabado (Ej: A & M 24.10.25)"
+                        value={engravingText}
+                        onChange={(e) => setEngravingText(e.target.value)}
+                        maxLength={30}
+                        className="engraving-text-input"
+                      />
+                      <div className="engraving-hint">
+                        <i className="bi bi-info-circle"></i>
+                        <span>El texto y la tipografía final se confirmarán directamente con tu asesor por WhatsApp.</span>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1981,31 +2021,28 @@ export default function Product({ addToCart }) {
               )}
 
               {/* BOTONES DE NAVEGACIÓN DEL PASO 1 */}
-              <div className="wizard-step-dual-actions">
+              <div className="wizard-step-dual-actions-clean">
                 <button
                   type="button"
-                  className="btn-wizard-prev-step"
+                  className="btn-wizard-back-outline"
                   onClick={handleGoBack}
                   title="Volver al catálogo o página anterior"
                 >
-                  <i className="bi bi-arrow-left"></i>
+                  <i className="bi bi-chevron-left"></i>
                   <span>Volver Atrás</span>
                 </button>
 
                 <button
                   type="button"
-                  className="btn-wizard-next-step"
-                  onClick={() => {
-                    setCurrentStep(2);
-                    window.scrollTo({ top: 120, behavior: "smooth" });
-                  }}
+                  className="btn-wizard-forward-solid"
+                  onClick={() => handleTryAdvanceToStep(2)}
                 >
                   <span>
                     {isAccesorio
                       ? "CONTINUAR A PASO 2: PRESENTACIÓN"
                       : product.hasGemSelection
-                      ? "CONTINUAR A PASO 2: ELIGE TU GEMA"
-                      : "CONTINUAR A PASO 2: COMPLEMENTOS Y ESTUCHE"}
+                      ? "CONTINUAR A PASO 2: SELECCIÓN DE GEMA"
+                      : "CONTINUAR A COMPLEMENTOS Y ESTUCHE"}
                   </span>
                   <i className="bi bi-arrow-right"></i>
                 </button>
@@ -2018,9 +2055,9 @@ export default function Product({ addToCart }) {
               ======================================================== */}
           {currentStep === 2 && !isAccesorio && product.hasGemSelection && (
             <div className="step-pane step-pane-2">
-              <div className="step-mini-header">
-                <span className="step-tag-pill">Paso 2 de {totalConfigSteps}</span>
-                <h3 className="step-heading-text">Elige tu Pedrería y Gema</h3>
+              <div className="step-progress-inline">
+                <span className="step-progress-tag">PASO 2 DE 3</span>
+                <div className="step-progress-line"></div>
               </div>
 
               {/* Selección de Tipo de Gema / Pedrería (Zirconita, Moissanita, Diamantes) */}
@@ -2028,12 +2065,10 @@ export default function Product({ addToCart }) {
                 const availGems = getProductGemTypes(product);
                 if (!availGems || availGems.length === 0) return null;
                 return (
-                  <div className="config-block" style={{ marginBottom: "24px" }}>
-                    <div className="config-block-header-inline" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
-                      <span className="config-block-title-bold" style={{ fontSize: "13px", fontWeight: "700", color: "#113B3A", textTransform: "uppercase" }}>
-                        Selección de Gema
-                      </span>
-                      <span className="config-block-value-text" style={{ fontSize: "12.5px", fontWeight: "600", color: "#166534" }}>
+                  <>
+                    <div className="config-block-header-inline">
+                      <span className="config-block-title-bold">SELECCIÓN DE GEMA</span>
+                      <span className="config-block-value-text">
                         {selectedGemType?.name || "Zirconita"}
                       </span>
                     </div>
@@ -2058,142 +2093,50 @@ export default function Product({ addToCart }) {
                             {gem.certificateBadge && (
                               <span className="gem-type-cert-badge">{gem.certificateBadge}</span>
                             )}
+                            {gem.isQuoteOnly && (
+                              <span
+                                style={{
+                                  fontSize: "10.5px",
+                                  fontWeight: "600",
+                                  color: "#0f766e",
+                                  marginTop: "5px",
+                                  letterSpacing: "0.02em",
+                                }}
+                              >
+                                Precio por cotización
+                              </span>
+                            )}
                           </div>
                         );
                       })}
                     </div>
-                  </div>
+                  </>
                 );
               })()}
 
-              <div className="config-block">
-                <div className="config-block-header">
-                  <span className="config-block-title">Siluetas y Formas Disponibles</span>
-                </div>
-
-                <div className="gem-shapes-swatches">
-                  {configuredGemShapes.map((shape) => {
-                    const isSel = selectedGemShape?.id === shape.id;
-                    const shapeExtra = Number(product?.gemShapePrices?.[shape.id] || 0);
-                    return (
-                      <button
-                        key={shape.id}
-                        type="button"
-                        className={`gem-shape-btn ${isSel ? "selected" : ""}`}
-                        onClick={() => setSelectedGemShape(shape)}
-                        title={`${shape.name}: ${shape.desc || ""}`}
-                      >
-                        <div className="gem-shape-icon-box">
-                          {shape.image ? (
-                            <img src={shape.image} alt={shape.name} className="gem-shape-btn-img" />
-                          ) : (
-                            <DiamondCutIcon shape={shape.id} size={28} />
-                          )}
-                        </div>
-                        <span className="gem-shape-btn-name">{shape.name}</span>
-                        {shapeExtra > 0 && (
-                          <span className="gem-shape-price-tag">+S/. {shapeExtra}</span>
-                        )}
-                      </button>
-                    );
-                  })}
-                  <Link
-                    to="/catalogo-gemas"
-                    className="gem-shape-btn more-btn"
-                    title="Ver catálogo completo de gemas y diamantes certificados"
-                    style={{ textDecoration: "none", color: "inherit" }}
-                  >
-                    <i className="bi bi-arrow-up-right" style={{ fontSize: "18px" }}></i>
-                    <span className="gem-shape-btn-name">Ver Todas</span>
-                  </Link>
-                </div>
-
-                {selectedGemShape && (
-                  <div className="gem-selected-detail-card">
-                    <div className="gem-selected-header-row">
-                      <div className="gem-detail-icon-circle">
-                        {selectedGemShape.image ? (
-                          <img src={selectedGemShape.image} alt={selectedGemShape.name} className="gem-detail-header-img" />
-                        ) : (
-                          <DiamondCutIcon shape={selectedGemShape.id} size={40} />
-                        )}
-                      </div>
-                      <div style={{ flex: 1 }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                          <span style={{ fontSize: "15px", fontWeight: "700", color: "#0f2a24" }}>
-                            Corte {selectedGemShape.name}
-                          </span>
-                          {(selectedGemShape.carat || selectedGemShape.popularCarat) && (
-                            <span className="gem-detail-carat-pill">
-                              {selectedGemShape.carat || selectedGemShape.popularCarat}
-                            </span>
-                          )}
-                        </div>
-                        <div style={{ fontSize: "12px", color: "#617169", marginTop: "2px" }}>
-                          {selectedGemShape.subtitle || (isAros ? "Zirconita Incolora Suiza 2.0mm / Opción Diamante Natural" : "Diamante Fino Platino (Corte Brillante Certificado)")}
-                        </div>
-                      </div>
-                    </div>
-                    {selectedGemShape.desc && (
-                      <p style={{ margin: "10px 0 6px", fontSize: "12.5px", color: "#3c4842", lineHeight: "1.5" }}>
-                        {selectedGemShape.desc}
-                      </p>
-                    )}
-                    {selectedGemShape.ratio && (
-                      <div className="gem-detail-ratio-tag">
-                        <span>Proporción recomendada: <strong>{selectedGemShape.ratio}</strong></span>
-                      </div>
-                    )}
-                    <p style={{ margin: "8px 0 0", fontSize: "11.5px", color: "#6d7a74", lineHeight: "1.45" }}>
-                      {selectedGemShape.extraNote || "Montado bajo microscopio por nuestros maestros orfebres para garantizar el máximo reflejo de luz y seguridad de engaste de por vida."}
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {/* Resumen del paso 1 */}
-              <div className="step-review-capsule">
-                <div className="step-review-line">
-                  <i className="bi bi-check-circle-fill" style={{ color: "#15803d" }}></i>
-                  <span><strong>Metal elegido:</strong> {selectedMetal.name}</span>
-                </div>
-                <div className="step-review-line">
-                  <i className="bi bi-check-circle-fill" style={{ color: "#15803d" }}></i>
-                  <span>
-                    <strong>Medida:</strong> {targetGender === "ambos" && isAros ? `Dama ${selectedSizeDama} / Varón ${selectedSizeVaron}` : (targetGender === "varon" ? `Varón ${selectedSizeVaron}` : `Dama ${selectedSizeDama}`)}
-                  </span>
-                </div>
-                {hasEngraving && (
-                  <div className="step-review-line">
-                    <i className="bi bi-check-circle-fill" style={{ color: "#15803d" }}></i>
-                    <span><strong>Grabado:</strong> Sí solicita (Personalización por WhatsApp)</span>
-                  </div>
-                )}
-              </div>
-
               {/* Botones de navegación del Paso 2 */}
-              <div className="wizard-step-dual-actions">
+              <div className="wizard-step-dual-actions-clean">
                 <button
                   type="button"
-                  className="btn-wizard-prev-step"
+                  className="btn-wizard-back-outline"
                   onClick={() => {
                     setCurrentStep(1);
-                    window.scrollTo({ top: 100, behavior: "smooth" });
+                    window.scrollTo({ top: 0, behavior: "smooth" });
                   }}
                 >
-                  <i className="bi bi-arrow-left"></i>
-                  <span>Volver a Características</span>
+                  <i className="bi bi-chevron-left"></i>
+                  <span>Volver Atrás</span>
                 </button>
 
                 <button
                   type="button"
-                  className="btn-wizard-next-step"
+                  className="btn-wizard-forward-solid"
                   onClick={() => {
                     setCurrentStep(3);
-                    window.scrollTo({ top: 100, behavior: "smooth" });
+                    window.scrollTo({ top: 0, behavior: "smooth" });
                   }}
                 >
-                  <span>CONTINUAR A COMPLEMENTOS</span>
+                  <span>CONTINUAR A PASO 3: COMPLEMENTOS Y ESTUCHE</span>
                   <i className="bi bi-arrow-right"></i>
                 </button>
               </div>
@@ -2206,90 +2149,28 @@ export default function Product({ addToCart }) {
           {((currentStep === 3 && product.hasGemSelection && !isAccesorio) ||
             (currentStep === 2 && (!product.hasGemSelection || isAccesorio))) && (
             <div className="step-pane step-pane-3">
-              <div className="step-mini-header">
-                <span className="step-tag-pill">
-                  Paso {totalConfigSteps} de {totalConfigSteps}
+              <div className="step-progress-inline">
+                <span className="step-progress-tag">
+                  {product.hasGemSelection && !isAccesorio ? "PASO 3 DE 3" : "PASO 2 DE 2"}
                 </span>
-                <h3 className="step-heading-text">Complementos, Garantía y Estuche</h3>
+                <div className="step-progress-line"></div>
               </div>
 
-              {!isAccesorio && (
-                /* PLATINO CARE DENTRO DEL PASO 3 */
-                <div className="platino-care-step-block">
-                  <div className="platino-care-step-banner">
-                    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                      <img
-                        src={getAssetUrl("/images/platino-logo-emerald.jpg")}
-                        alt="Platino Care"
-                        style={{ width: "32px", height: "32px", borderRadius: "50%", objectFit: "cover" }}
-                      />
-                      <div>
-                        <h4 style={{ margin: 0, fontSize: "14.5px", fontWeight: "700", color: "#0f2a24" }}>
-                          {platinoCareConfig?.name || "PLATINO CARE"}
-                        </h4>
-                        <span style={{ fontSize: "11px", color: "#c5a059", fontWeight: "700", letterSpacing: "0.08em" }}>
-                          {platinoCareConfig?.tagline || "PROGRAMA OFICIAL DE CUIDADO"}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
+              {/* CORTESÍA PLATINO PERÚ */}
+              <div className="cortesia-platino-section">
+                <h4 className="cortesia-platino-title">CORTESÍA PLATINO PERÚ</h4>
+                <ul className="cortesia-platino-list">
+                  <li><span className="bullet-gold">●</span> Mantenimiento profesional</li>
+                  <li><span className="bullet-gold">●</span> Certificado de Garantía</li>
+                  <li><span className="bullet-gold">●</span> Asesoría de toma de talla</li>
+                  <li><span className="bullet-gold">●</span> Paño de cuidado premium</li>
+                  <li><span className="bullet-gold">●</span> Presentación de regalo de la marca</li>
+                </ul>
+              </div>
 
-                  <div className="platino-care-accordions" style={{ marginTop: "12px" }}>
-                    {(platinoCareConfig?.benefits || []).map((benefit, idx) => {
-                      const benefitId = benefit.id || idx + 1;
-                      const isOpen = openCareAccordion === benefitId;
-                      return (
-                        <div key={benefitId} className="care-accordion-item">
-                          <button
-                            type="button"
-                            className="care-accordion-trigger"
-                            onClick={() => toggleCareAccordion(benefitId)}
-                          >
-                            <span>{benefit.title}</span>
-                            <i className={isOpen ? "bi bi-chevron-up" : "bi bi-chevron-down"}></i>
-                          </button>
-                          {isOpen && (
-                            <div className="care-accordion-content">
-                              {benefit.content}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* Botones de Plan Platino Care */}
-                  <div className="care-buttons-row" style={{ marginTop: "14px" }}>
-                    <button
-                      type="button"
-                      className={`btn-care-plus ${platinoCarePlan === "plus" ? "active" : ""}`}
-                      onClick={() => setPlatinoCarePlan("plus")}
-                    >
-                      <span>{platinoCareConfig?.plus?.title || "AÑADIR PLATINO CARE +"}</span>
-                      <span className="care-price-sub">
-                        {platinoCareConfig?.plus?.subtitle || `PAGO ÚNICO S/. ${carePlusPrice}`}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      className={`btn-care-courtesy ${platinoCarePlan === "cortesia" ? "active" : ""}`}
-                      onClick={() => setPlatinoCarePlan("cortesia")}
-                    >
-                      <span>{platinoCareConfig?.cortesia?.title || "AÑADIR PLATINO CARE"}</span>
-                      <span className="care-price-sub">
-                        {platinoCareConfig?.cortesia?.subtitle || "CORTESÍA CON TU COMPRA S/. 0"}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* ESTUCHE / PRESENTACIÓN */}
-              <div className="config-block presentation-config-block" style={{ marginTop: "16px" }}>
-                <div className="config-block-header">
-                  <span className="config-block-title">Elige tu Presentación y Estuche</span>
-                </div>
+              {/* ELIGE TU PRESENTACIÓN Y ESTUCHE */}
+              <div className="presentation-select-section">
+                <h4 className="presentation-section-title">ELIGE TU PRESENTACIÓN Y ESTUCHE</h4>
                 <select
                   value={selectedPresentation}
                   onChange={(e) => {
@@ -2300,7 +2181,7 @@ export default function Product({ addToCart }) {
                       setMainImage(getAssetUrl(found.image));
                     }
                   }}
-                  className="select-talla-dropdown"
+                  className="select-presentation-dropdown-clean"
                 >
                   {presentationOptionsList.map((opt) => (
                     <option key={opt.id} value={opt.id}>
@@ -2310,29 +2191,33 @@ export default function Product({ addToCart }) {
                 </select>
 
                 {/* Tarjeta con foto de referencia del estuche */}
-                <div className="presentation-ref-card">
-                  <div className="presentation-ref-img-wrap">
+                <div className="presentation-preview-card">
+                  <div className="presentation-preview-thumb-wrap presentation-preview-img-box">
                     <img
-                      src={getAssetUrl(selectedPresentationObj.image)}
-                      alt={selectedPresentationObj.name}
-                      className="presentation-ref-img"
+                      src={getAssetUrl(selectedPresentationObj?.image || "/images/detail-box-green.jpg")}
+                      alt={selectedPresentationObj?.name || "Estuche Platino"}
+                      className="presentation-preview-thumb presentation-preview-img"
                     />
-                    <span className={`presentation-ref-badge ${selectedPresentationObj.price > 0 ? "extra" : "free"}`}>
-                      {selectedPresentationObj.price > 0 ? `+S/. ${selectedPresentationObj.price}` : "Incluido de Cortesía"}
+                    <span className={`presentation-preview-tag ${(selectedPresentationObj?.price || 0) > 0 ? "extra" : "free"}`}>
+                      {(selectedPresentationObj?.price || 0) > 0 ? `+S/. ${selectedPresentationObj.price}` : "Incluido de Cortesía"}
                     </span>
                   </div>
-                  <div className="presentation-ref-info">
-                    <div className="presentation-ref-header">
-                      <i className="bi bi-box-seam" style={{ color: "#c5a059", fontSize: "16px" }}></i>
-                      <strong className="presentation-ref-name">{selectedPresentationObj.name}</strong>
+                  <div className="presentation-preview-body presentation-preview-info">
+                    <div className="presentation-preview-title-row">
+                      <i className="bi bi-box-seam" style={{ color: "#c5a059", fontSize: "15px" }}></i>
+                      <strong className="presentation-preview-title">{selectedPresentationObj?.name || "Caja Platino"}</strong>
                     </div>
-                    <p className="presentation-ref-desc">
-                      {selectedPresentationObj.description}
+                    <p className="presentation-preview-desc">
+                      {selectedPresentationObj?.description || "Estuche rígido icónico verde esmeralda Platino con interior de gamuza aterciopelada y detalles dorados."}
                     </p>
                     <button
                       type="button"
-                      className="btn-view-box-main"
-                      onClick={() => setMainImage(getAssetUrl(selectedPresentationObj.image))}
+                      className="btn-view-preview-main btn-view-box-main"
+                      onClick={() => {
+                        if (selectedPresentationObj?.image) {
+                          setMainImage(getAssetUrl(selectedPresentationObj.image));
+                        }
+                      }}
                       title="Ver fotografía de la caja en el visor principal de la izquierda"
                     >
                       <i className="bi bi-eye"></i>
@@ -2342,85 +2227,39 @@ export default function Product({ addToCart }) {
                 </div>
               </div>
 
-              {/* Resumen Final de Personalización */}
-              <div className="step-review-capsule">
-                <div className="step-review-line">
-                  <i className="bi bi-gem" style={{ color: "#c5a059" }}></i>
-                  <span><strong>Joya:</strong> {product.name} ({selectedMetal.name})</span>
-                </div>
-                {!isAccesorio && (
-                  <>
-                    <div className="step-review-line">
-                      <i className="bi bi-rulers" style={{ color: "#c5a059" }}></i>
-                      <span><strong>Medida:</strong> {targetGender === "ambos" && isAros ? `Dama ${selectedSizeDama} / Varón ${selectedSizeVaron}` : (targetGender === "varon" ? `Varón ${selectedSizeVaron}` : `Dama ${selectedSizeDama}`)}</span>
-                    </div>
-                    <div className="step-review-line">
-                      <i className="bi bi-stars" style={{ color: "#c5a059" }}></i>
-                      <span><strong>Gema:</strong> {selectedGemShape.name}</span>
-                    </div>
-                  </>
-                )}
-                {selectedPresentationObj && (
-                  <div className="step-review-line">
-                    <i className="bi bi-box2-heart" style={{ color: "#c5a059" }}></i>
-                    <span><strong>Estuche:</strong> {selectedPresentationObj.name} {selectedPresentationObj.price > 0 ? `(+S/. ${selectedPresentationObj.price})` : "(Incluido)"}</span>
-                  </div>
-                )}
-                {shouldShowDelivery && (
-                  <div className="step-review-line" style={{ fontWeight: "700", color: "#0f2a24" }}>
-                    <i className="bi bi-truck" style={{ color: deliveryDays === 7 ? "#b45309" : "#15803d" }}></i>
-                    <span>Entrega estimada: {deliveryDays} días hábiles ({deliveryDateFormatted})</span>
-                  </div>
-                )}
-              </div>
-
               {/* Botones de navegación del Paso 3 / Final */}
-              <div className="wizard-step-dual-actions">
+              <div className="wizard-step-trio-actions-clean">
                 <button
                   type="button"
-                  className="btn-wizard-prev-step"
+                  className="btn-trio-back btn-wizard-back-outline"
                   onClick={() => {
                     setCurrentStep(product.hasGemSelection && !isAccesorio ? 2 : 1);
-                    window.scrollTo({ top: 100, behavior: "smooth" });
+                    window.scrollTo({ top: 0, behavior: "smooth" });
                   }}
                 >
                   <i className="bi bi-arrow-left"></i>
-                  <span>
-                    {isAccesorio
-                      ? "Volver a Diseño"
-                      : product.hasGemSelection
-                      ? "Volver a Gema"
-                      : "Volver a Características"}
-                  </span>
+                  <span>Volver a Características</span>
                 </button>
 
                 <button
                   type="button"
-                  className="btn-wizard-finish-step"
+                  className="btn-trio-summary btn-wizard-summary-pill"
                   onClick={handleChooseFeatures}
-                  title="Ver resumen de características"
+                  title="Añadir esta joya a la bolsa y ver resumen de la venta"
                 >
-                  <i className="bi bi-file-earmark-text"></i>
-                  <span>VER RESUMEN</span>
+                  <i className="bi bi-bag-plus"></i>
+                  <span>AÑADIR AL CARRITO</span>
                 </button>
 
-                {addToCart && (
-                  <button
-                    type="button"
-                    className="btn-wizard-finish-step"
-                    style={{
-                      background: "linear-gradient(135deg, #0e2920 0%, #174232 100%)",
-                      color: "#ffffff",
-                      borderColor: "#c5a059",
-                      boxShadow: "0 4px 15px rgba(14, 41, 32, 0.28)",
-                    }}
-                    onClick={handleAddToCartDirect}
-                    title="Añadir esta joya personalizada a la bolsa de compras"
-                  >
-                    <i className="bi bi-bag-plus-fill" style={{ color: "#c5a059" }}></i>
-                    <span>AÑADIR AL CARRITO</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="btn-trio-finalize btn-wizard-finalize-pill"
+                  onClick={handleChooseFeatures}
+                  title="Revisar el producto antes de finalizar la compra"
+                >
+                  <i className="bi bi-bag-check-fill"></i>
+                  <span>FINALIZAR COMPRA</span>
+                </button>
               </div>
             </div>
           )}
@@ -2533,11 +2372,20 @@ export default function Product({ addToCart }) {
                 <div><strong>Adicional por talla:</strong> +{formatPrice(selectedSizePriceAdjustment)}</div>
               )}
               {product.hasGemSelection && (
-                <div><strong>Silueta de Gema:</strong> Corte {selectedGemShape.name} {selectedGemShapePriceDelta > 0 ? `(+${formatPrice(selectedGemShapePriceDelta)})` : "(Incluida)"}</div>
+                <div>
+                  <strong>Pedrería / Gema:</strong> {selectedGemType?.name || "Zirconita"}{" "}
+                  {selectedGemType?.isQuoteOnly ? (
+                    <span style={{ color: "#0f766e", fontWeight: "700" }}>(Solo Cotización GIA)</span>
+                  ) : selectedGemTypeDelta > 0 ? (
+                    <span style={{ color: "#166534", fontWeight: "700" }}>(+{formatPrice(selectedGemTypeDelta)})</span>
+                  ) : (
+                    <span style={{ color: "#64748b", fontWeight: "600" }}>(Incluida)</span>
+                  )}
+                </div>
               )}
               {hasEngraving && (
                 <div>
-                  <strong>Grabado:</strong> Sí solicita (Personalización por WhatsApp)
+                  <strong>Grabado interno:</strong> {engravingText ? `Sí: "${engravingText}"` : "Sí solicita (A coordinar por WhatsApp)"}
                 </div>
               )}
               {isAdmin && (
@@ -2569,8 +2417,8 @@ export default function Product({ addToCart }) {
               )}
               <div style={{ borderTop: "1px dashed #e8e4db", paddingTop: "8px", marginTop: "10px", fontSize: "13px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
-                  <span style={{ color: "#475467" }}>1. {product.type === "anillo" ? "Anillo" : "Joya"}:</span>
-                  <span style={{ fontWeight: "700", color: "#113B3A" }}>{formatPrice(isCompromisoOrPromesa ? (totalCompromisoPrice - (selectedPresentationObj?.price || 0)) : (currentMetalPrice + selectedSizePriceAdjustment + (platinoCarePlan === "plus" && !isAccesorio ? carePlusPrice : 0) + selectedGemShapePriceDelta))}</span>
+                  <span style={{ color: "#475467" }}>1. {isAros ? "Par de Aros / Alianzas" : product.type === "anillo" ? "Anillo" : "Joya"}:</span>
+                  <span style={{ fontWeight: "700", color: "#113B3A" }}>{formatPrice(isCompromisoOrPromesa ? (totalCompromisoPrice - (selectedPresentationObj?.price || 0)) : (currentGeneralPrice - (selectedPresentationObj?.price || 0)))}</span>
                 </div>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <span style={{ color: "#475467" }}>2. Estuche / Cofre:</span>
@@ -2617,37 +2465,7 @@ export default function Product({ addToCart }) {
                   <button
                     type="button"
                     onClick={() => {
-                      const customProduct = {
-                        ...product,
-                        selectedMetal: selectedMetal.name,
-                        metal: selectedMetal.name,
-                        selectedSize: isAros && targetGender === "ambos"
-                          ? `Dama: ${selectedSizeDama === "asesor" ? "Asesoría" : selectedSizeDama} / Varón: ${selectedSizeVaron === "asesor" ? "Asesoría" : selectedSizeVaron}`
-                          : (targetGender === "varon"
-                              ? `Varón: ${selectedSizeVaron === "asesor" ? "Asesoría de medida" : selectedSizeVaron}`
-                              : `Mujer: ${selectedSizeDama === "asesor" ? "Asesoría de medida" : selectedSizeDama}`),
-                        size: isAros && targetGender === "ambos"
-                          ? `Dama: ${selectedSizeDama === "asesor" ? "Asesoría" : selectedSizeDama} / Varón: ${selectedSizeVaron === "asesor" ? "Asesoría" : selectedSizeVaron}`
-                          : (targetGender === "varon"
-                              ? `Varón: ${selectedSizeVaron === "asesor" ? "Asesoría de medida" : selectedSizeVaron}`
-                              : `Mujer: ${selectedSizeDama === "asesor" ? "Asesoría de medida" : selectedSizeDama}`),
-                        selectedGemstone: product.hasGemSelection ? selectedGemShape.name : undefined,
-                        gemstone: product.hasGemSelection ? selectedGemShape.name : undefined,
-                        hasEngraving,
-                        engraving: hasEngraving ? "Sí solicita (Personalización por WhatsApp)" : null,
-                        needsSizeAdvice: (isAros && targetGender === "ambos" && (selectedSizeDama === "asesor" || selectedSizeVaron === "asesor")) || (targetGender === "varon" ? selectedSizeVaron === "asesor" : selectedSizeDama === "asesor"),
-                        stockUnits: currentTotalStock,
-                        deliveryDays,
-                        estimatedDeliveryDate: deliveryDateFormatted,
-                        selectedPresentation: selectedPresentationObj?.name,
-                        presentationPrice: selectedPresentationObj?.price || 0,
-                        sizePriceAdjustment: selectedSizePriceAdjustment,
-                        platinoCarePlan: platinoCarePlan,
-                        platinoCareTitle: platinoCarePlan === "plus" ? "Platino Care + (Premium)" : "Platino Care Cortesía",
-                        price: isCompromisoOrPromesa ? totalCompromisoPrice : currentGeneralPrice,
-                        image: mainImage || product.image,
-                      };
-                      addToCart(customProduct, { skipConfirmation: true });
+                      handleAddToCartDirect({ skipConfirmation: true });
                       setSummaryModalOpen(false);
                     }}
                     className="showroom-btn filled"
@@ -2999,7 +2817,7 @@ export default function Product({ addToCart }) {
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
                 <div style={{ display: "flex", gap: "6px", width: "100%" }}>
                   <a
-                    href={`https://wa.me/51927357217?text=${encodeURIComponent(`Hola Platino Perú (Sede Lima Centro), necesito asesoramiento de medida para el anillo "${product.name}". ¿Podrían orientarme sobre cómo determinar la talla correcta?`)}`}
+                    href={`https://wa.me/51927943262?text=${encodeURIComponent(`Hola Platino Perú (Sede Lima Centro), necesito asesoramiento de medida para el anillo "${product.name}". ¿Podrían orientarme sobre cómo determinar la talla correcta?`)}`}
                     target="_blank"
                     rel="noreferrer"
                     className="btn-book-submit"
@@ -3010,7 +2828,7 @@ export default function Product({ addToCart }) {
                     <span>Lima Centro</span>
                   </a>
                   <a
-                    href={`https://wa.me/51927943262?text=${encodeURIComponent(`Hola Platino Perú (Sede Miraflores), necesito asesoramiento de medida para el anillo "${product.name}". ¿Podrían orientarme sobre cómo determinar la talla correcta?`)}`}
+                    href={`https://wa.me/51984281116?text=${encodeURIComponent(`Hola Platino Perú (Sede Miraflores), necesito asesoramiento de medida para el anillo "${product.name}". ¿Podrían orientarme sobre cómo determinar la talla correcta?`)}`}
                     target="_blank"
                     rel="noreferrer"
                     className="btn-book-submit"
@@ -3146,7 +2964,7 @@ export default function Product({ addToCart }) {
                       Jr. de la Unión 446 (Plaza de Armas)
                     </div>
                     <div style={{ fontSize: "11.5px", fontWeight: "700", color: "#166534", marginTop: "2px" }}>
-                      <i className="bi bi-whatsapp"></i> 927 357 217
+                      <i className="bi bi-whatsapp"></i> 927 943 262
                     </div>
                   </div>
                 </div>
@@ -3219,7 +3037,7 @@ export default function Product({ addToCart }) {
                       Av. José Larco 345 (Multicentro)
                     </div>
                     <div style={{ fontSize: "11.5px", fontWeight: "700", color: "#166534", marginTop: "2px" }}>
-                      <i className="bi bi-whatsapp"></i> 927 943 262
+                      <i className="bi bi-whatsapp"></i> 984 281 116
                     </div>
                   </div>
                 </div>

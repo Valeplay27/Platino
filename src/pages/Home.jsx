@@ -503,8 +503,8 @@ export default function Home() {
               <Link to="/sedes" className="showroom-btn outline">
                 Descubrir Sedes
               </Link>
-              <Link to="/agendar-cita?tipo=asesoria" className="showroom-btn outline">
-                Cita en Joyería
+              <Link to="/agendar-cita?tipo=gemologo" className="showroom-btn outline">
+                Cita con Gemólogo
               </Link>
               <button
                 type="button"
@@ -514,7 +514,7 @@ export default function Home() {
               >
                 Asesoría Online
               </button>
-              <Link to="/agendar-cita" className="showroom-btn outline">
+              <Link to="/agendar-cita?tipo=asesoria" className="showroom-btn outline">
                 Agendar Cita en Sede
               </Link>
             </div>

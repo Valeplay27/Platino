@@ -1,8 +1,8 @@
 // Servicio de gestión de pedidos, seguimiento de taller y sincronización Cliente-Admin para Platino Perú
-import { getRemoteData, setRemoteData, updateRemoteCache } from "./remoteData";
+import { getRemoteData, loadRemoteData, setRemoteData, updateRemoteCache } from "./remoteData";
 import { apiGet, apiPost } from "./apiClient";
-import { decrementGemstoneStock, isItemGemstone } from "./gemstonesService";
-import { decrementProductStock } from "./inventoryService";
+import { decrementGemstoneStock, incrementGemstoneStock, isItemGemstone } from "./gemstonesService";
+import { decrementProductStock, incrementProductStock, parseOrderItemSizes } from "./inventoryService";
 import { recordPromotionUsage } from "./promotionsService";
 
 export const ORDER_STAGES = [
@@ -807,6 +807,38 @@ export const updateOrderPayment = (orderId, paymentStatus, paymentMethod = null,
   return true;
 };
 
+const deductInventoryForOrder = (order) => {
+  if (!order || !Array.isArray(order.items)) return;
+  const sedeId = order.sedeId || getOrderSedeId(order);
+  order.items.forEach((item) => {
+    const qty = Math.max(1, Number(item.quantity || 1));
+    if (isItemGemstone(item)) {
+      decrementGemstoneStock(item, qty);
+    } else {
+      const parsedSizes = parseOrderItemSizes(item.size || item.selectedSize || "");
+      parsedSizes.forEach(({ gender, size }) => {
+        decrementProductStock(item.id, gender, size, qty, sedeId);
+      });
+    }
+  });
+};
+
+const restoreInventoryForOrder = (order) => {
+  if (!order || !Array.isArray(order.items)) return;
+  const sedeId = order.sedeId || getOrderSedeId(order);
+  order.items.forEach((item) => {
+    const qty = Math.max(1, Number(item.quantity || 1));
+    if (isItemGemstone(item)) {
+      incrementGemstoneStock(item, qty);
+    } else {
+      const parsedSizes = parseOrderItemSizes(item.size || item.selectedSize || "");
+      parsedSizes.forEach(({ gender, size }) => {
+        incrementProductStock(item.id, gender, size, qty, sedeId);
+      });
+    }
+  });
+};
+
 // Crear nuevo pedido (desde Checkout o Admin)
 export const createOrder = async (orderData = {}) => {
   const now = new Date();
@@ -821,7 +853,7 @@ export const createOrder = async (orderData = {}) => {
     clientName: orderData.clientName || "Cliente Platino",
     clientDni: orderData.clientDni || "",
     clientEmail: orderData.clientEmail || "cliente@platino.pe",
-    clientPhone: orderData.clientPhone || (isMiraflores ? "+51 927 943 262" : "+51 927 357 217"),
+    clientPhone: orderData.clientPhone || (isMiraflores ? "+51 984 281 116" : "+51 927 943 262"),
     deliveryType: orderData.deliveryType || "recojo_sede",
     sedeId,
     sedeName: orderData.sedeName || (isMiraflores ? "Sede Miraflores" : "Sede Lima Centro"),
@@ -853,8 +885,17 @@ export const createOrder = async (orderData = {}) => {
   try {
     const res = await apiPost("/public/orders", { order: fallbackOrder });
     const rawCreated = res?.order || res?.data?.order || res?.data || fallbackOrder;
+    const mergedItems = Array.isArray(fallbackOrder.items) && fallbackOrder.items.length > 0
+      ? fallbackOrder.items.map((item, idx) => ({
+          ...(Array.isArray(rawCreated?.items) && rawCreated.items[idx] ? rawCreated.items[idx] : {}),
+          ...item,
+        }))
+      : (rawCreated?.items || []);
     const createdOrder = {
+      ...fallbackOrder,
       ...rawCreated,
+      items: mergedItems,
+      stockDeducted: true,
       stage: orderData.stage || "pago_pendiente",
       paymentStatus: orderData.paymentStatus || "Pendiente de Pago",
     };
@@ -883,16 +924,11 @@ export const createOrder = async (orderData = {}) => {
     setRemoteData("orders", nextOrders, "orders_updated");
 
     // Disminuir stock en catálogo de gemas y control de inventario
-    if (Array.isArray(createdOrder.items || fallbackOrder.items)) {
-      const itemsToDeduct = createdOrder.items || fallbackOrder.items;
-      itemsToDeduct.forEach((item) => {
-        const isGem = isItemGemstone(item);
-        if (isGem) {
-          decrementGemstoneStock(item, item.quantity || 1);
-        } else if (item.size && item.size !== "Estándar" && item.size !== "asesor") {
-          decrementProductStock(item.id, "dama", item.size, item.quantity || 1, sedeId);
-        }
-      });
+    if (res?.stockSynced) {
+      loadRemoteData("gemstones", null, "platino_gemstones_updated").catch(() => {});
+      loadRemoteData("inventory", null, "platino_inventory_updated").catch(() => {});
+    } else {
+      deductInventoryForOrder({ ...createdOrder, sedeId });
     }
 
     if (fallbackOrder.promoCode) {
@@ -911,6 +947,10 @@ export const createOrder = async (orderData = {}) => {
 // Eliminar pedido (función administrativa)
 export const deleteOrder = (orderId) => {
   const all = getOrders();
+  const targetOrder = all.find((o) => o.id === orderId);
+  if (targetOrder && targetOrder.stage !== "cancelado" && targetOrder.stockDeducted !== false) {
+    restoreInventoryForOrder(targetOrder);
+  }
   const filtered = all.filter((o) => o.id !== orderId);
   mutateOrderOnServer({ action: "delete", orderId }, filtered);
   return true;
@@ -998,9 +1038,15 @@ export const cancelOrder = (orderId, reason, detail = "") => {
     },
   ];
 
+  const wasActive = all[index].stage !== "cancelado";
+  if (wasActive && all[index].stockDeducted !== false) {
+    restoreInventoryForOrder(all[index]);
+  }
+
   all[index] = {
     ...all[index],
     stage: "cancelado",
+    stockDeducted: false,
     adminNotes: cancellationNote,
     cancellationReason: cleanReason,
     cancellationDetail: cleanDetail,
@@ -1047,10 +1093,16 @@ export const restoreOrder = (orderId) => {
     },
   ];
 
+  const wasCancelled = all[index].stage === "cancelado";
+  if (wasCancelled && all[index].stockDeducted === false) {
+    deductInventoryForOrder(all[index]);
+  }
+
   all[index] = {
     ...all[index],
     stage: "pago_pendiente",
     paymentStatus: "Pendiente de Pago",
+    stockDeducted: true,
     adminNotes: restoreNote,
     cancellationReason: null,
     cancellationDetail: null,

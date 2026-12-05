@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
-import { getShippingConfig, saveShippingConfig } from "../services/shippingService";
+import { getShippingConfig, saveShippingConfig, DEFAULT_SHIPPING_CONFIG } from "../services/shippingService";
+import { loadRemoteData } from "../services/remoteData";
 import { PERU_DEPARTMENTS } from "../data/peruLocations";
 import { formatPrice } from "../data/products";
 
@@ -13,6 +14,9 @@ export default function AdminShippingTab() {
   useEffect(() => {
     const handleUpdate = () => setConfig(getShippingConfig());
     window.addEventListener("platino_shipping_updated", handleUpdate);
+    loadRemoteData("shipping_config", DEFAULT_SHIPPING_CONFIG)
+      .then(() => setConfig(getShippingConfig()))
+      .catch(() => {});
     return () => window.removeEventListener("platino_shipping_updated", handleUpdate);
   }, []);
 

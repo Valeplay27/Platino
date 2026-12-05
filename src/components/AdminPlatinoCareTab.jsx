@@ -39,6 +39,7 @@ export default function AdminPlatinoCareTab({ isMaster = true }) {
   // Estado del formulario de fechas de calendario
   const [datesForm, setDatesForm] = useState({
     fechaValidacionGratuidad: "",
+    fechaCaducidad: "",
     fechaEntallado: "",
     entalladoStatus: "pendiente",
     entalladoDetalle: "",
@@ -62,6 +63,7 @@ export default function AdminPlatinoCareTab({ isMaster = true }) {
     paymentMethod: "BCP",
     amountPaid: 90,
     fechaValidacionGratuidad: todayStr,
+    fechaCaducidad: "",
     fechaEntallado: "",
     entalladoStatus: "pendiente",
     entalladoDetalle: "",
@@ -178,6 +180,7 @@ export default function AdminPlatinoCareTab({ isMaster = true }) {
     setCalendarClient(client);
     setDatesForm({
       fechaValidacionGratuidad: client.fechaValidacionGratuidad || todayStr,
+      fechaCaducidad: client.fechaCaducidad || "",
       fechaEntallado: client.fechaEntallado || "",
       entalladoStatus: client.entalladoStatus || "pendiente",
       entalladoDetalle: client.entalladoDetalle || "",
@@ -239,6 +242,7 @@ export default function AdminPlatinoCareTab({ isMaster = true }) {
       paymentMethod: newClientData.paymentMethod,
       amountPaid: newClientData.planType === "plus" ? Number(newClientData.amountPaid) || 90 : 0,
       fechaValidacionGratuidad: newClientData.planType === "cortesia" ? newClientData.fechaValidacionGratuidad : null,
+      fechaCaducidad: newClientData.fechaCaducidad || null,
       fechaEntallado: newClientData.fechaEntallado || null,
       entalladoStatus: newClientData.entalladoStatus || "pendiente",
       entalladoDetalle: newClientData.entalladoDetalle || "",
@@ -275,6 +279,7 @@ export default function AdminPlatinoCareTab({ isMaster = true }) {
       paymentMethod: "BCP",
       amountPaid: 90,
       fechaValidacionGratuidad: todayStr,
+      fechaCaducidad: "",
       fechaEntallado: "",
       entalladoStatus: "pendiente",
       entalladoDetalle: "",
@@ -1154,6 +1159,19 @@ export default function AdminPlatinoCareTab({ isMaster = true }) {
                                   {formatDateDisplay(isGratuito ? client.fechaValidacionGratuidad : client.fechaRegistro) || "Sin fecha"}
                                 </span>
                               </div>
+
+                              {/* Fecha de Caducidad */}
+                              {client.fechaCaducidad && (
+                                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                                  <span style={{ fontSize: "11px", fontWeight: "700", color: client.fechaCaducidad < todayStr ? "#b91c1c" : "#b45309" }}>
+                                    <i className="bi bi-calendar-x"></i> Caducidad:
+                                  </span>
+                                  <span style={{ fontSize: "11.5px", fontWeight: "700", color: client.fechaCaducidad < todayStr ? "#b91c1c" : "#92400e" }}>
+                                    {formatDateDisplay(client.fechaCaducidad)}
+                                    {client.fechaCaducidad < todayStr ? " (Vencido)" : ""}
+                                  </span>
+                                </div>
+                              )}
 
                               {/* Beneficio 1: Entallado de Cortesía */}
                               <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
@@ -2295,7 +2313,7 @@ export default function AdminPlatinoCareTab({ isMaster = true }) {
                     </strong>
                   </div>
 
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "12px" }}>
                     <div>
                       <label style={{ display: "block", fontSize: "11.5px", fontWeight: "700", color: "#166534", marginBottom: "3px" }}>
                         Fecha Validación Gratuidad *
@@ -2318,6 +2336,27 @@ export default function AdminPlatinoCareTab({ isMaster = true }) {
                     </div>
 
                     <div>
+                      <label style={{ display: "block", fontSize: "11.5px", fontWeight: "700", color: "#b45309", marginBottom: "3px" }}>
+                        Fecha de Caducidad
+                      </label>
+                      <input
+                        type="date"
+                        value={newClientData.fechaCaducidad}
+                        onChange={(e) => setNewClientData({ ...newClientData, fechaCaducidad: e.target.value })}
+                        style={{
+                          width: "100%",
+                          padding: "7px 10px",
+                          border: "1px solid #fcd34d",
+                          borderRadius: "6px",
+                          fontSize: "13px",
+                          fontWeight: "600",
+                          color: "#92400e",
+                          background: "#ffffff",
+                        }}
+                      />
+                    </div>
+
+                    <div>
                       <label style={{ display: "block", fontSize: "11.5px", fontWeight: "600", color: "#475569", marginBottom: "3px" }}>
                         Fecha Entallado 1x (Opcional)
                       </label>
@@ -2325,6 +2364,44 @@ export default function AdminPlatinoCareTab({ isMaster = true }) {
                         type="date"
                         value={newClientData.fechaEntallado}
                         onChange={(e) => setNewClientData({ ...newClientData, fechaEntallado: e.target.value })}
+                        style={{
+                          width: "100%",
+                          padding: "7px 10px",
+                          border: "1px solid #cbd5e1",
+                          borderRadius: "6px",
+                          fontSize: "13px",
+                          background: "#ffffff",
+                        }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: "block", fontSize: "11.5px", fontWeight: "600", color: "#475569", marginBottom: "3px" }}>
+                        Última Limpieza Ultrasónica (Opcional)
+                      </label>
+                      <input
+                        type="date"
+                        value={newClientData.fechaLimpieza}
+                        onChange={(e) => setNewClientData({ ...newClientData, fechaLimpieza: e.target.value })}
+                        style={{
+                          width: "100%",
+                          padding: "7px 10px",
+                          border: "1px solid #cbd5e1",
+                          borderRadius: "6px",
+                          fontSize: "13px",
+                          background: "#ffffff",
+                        }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: "block", fontSize: "11.5px", fontWeight: "600", color: "#475569", marginBottom: "3px" }}>
+                        Próximo Mantenimiento (Opcional)
+                      </label>
+                      <input
+                        type="date"
+                        value={newClientData.fechaProximoMantenimiento}
+                        onChange={(e) => setNewClientData({ ...newClientData, fechaProximoMantenimiento: e.target.value })}
                         style={{
                           width: "100%",
                           padding: "7px 10px",
@@ -2632,6 +2709,52 @@ export default function AdminPlatinoCareTab({ isMaster = true }) {
                 </div>
                 <span style={{ fontSize: "11px", color: "#64748b", marginTop: "4px", display: "block" }}>
                   Fecha en la que el cliente validó su derecho de cortesía al adquirir su joya.
+                </span>
+              </div>
+
+              {/* Fecha de Caducidad */}
+              <div style={{ marginBottom: "16px", background: "#fffbeb", padding: "14px", borderRadius: "8px", border: "1px solid #fde68a" }}>
+                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#92400e", marginBottom: "6px" }}>
+                  <i className="bi bi-calendar-x-fill" style={{ color: "#d97706", marginRight: "6px" }}></i>
+                  Fecha de Caducidad del Beneficio
+                </label>
+                <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+                  <input
+                    type="date"
+                    value={datesForm.fechaCaducidad || ""}
+                    onChange={(e) => setDatesForm({ ...datesForm, fechaCaducidad: e.target.value })}
+                    style={{
+                      flex: 1,
+                      padding: "8px 12px",
+                      border: "1px solid #fcd34d",
+                      borderRadius: "6px",
+                      fontSize: "13.5px",
+                      fontWeight: "700",
+                      color: "#92400e",
+                      background: "#ffffff",
+                    }}
+                  />
+                  {datesForm.fechaCaducidad && (
+                    <button
+                      type="button"
+                      onClick={() => setDatesForm({ ...datesForm, fechaCaducidad: "" })}
+                      style={{
+                        background: "#fef2f2",
+                        border: "1px solid #fecaca",
+                        color: "#b91c1c",
+                        padding: "8px 12px",
+                        borderRadius: "6px",
+                        fontSize: "12px",
+                        fontWeight: "600",
+                        cursor: "pointer",
+                      }}
+                    >
+                      Quitar
+                    </button>
+                  )}
+                </div>
+                <span style={{ fontSize: "11px", color: "#92400e", marginTop: "4px", display: "block" }}>
+                  Define hasta qué fecha se encuentra vigente el beneficio o garantía registrada.
                 </span>
               </div>
 
@@ -2966,6 +3089,15 @@ export default function AdminPlatinoCareTab({ isMaster = true }) {
                   </span>
                   <div style={{ fontSize: "13px", fontWeight: "700", color: "#113B3A", marginTop: "2px" }}>
                     {formatDateDisplay(selectedClientDetail.fechaValidacionGratuidad) || "N/A (Plan Premium)"}
+                  </div>
+                </div>
+
+                <div style={{ background: "#fffbeb", padding: "12px", borderRadius: "6px", border: "1px solid #fde68a" }}>
+                  <span style={{ fontSize: "11px", color: "#b45309", fontWeight: "700", textTransform: "uppercase" }}>
+                    Fecha de Caducidad
+                  </span>
+                  <div style={{ fontSize: "13px", fontWeight: "700", color: "#92400e", marginTop: "2px" }}>
+                    {formatDateDisplay(selectedClientDetail.fechaCaducidad) || "Sin fecha de caducidad"}
                   </div>
                 </div>
 

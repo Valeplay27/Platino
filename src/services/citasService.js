@@ -132,32 +132,42 @@ export const isSlotBlocked = (sedeId, dateStr, timeStr, serviceType = "all") => 
   });
 
   if (manualBlock) {
-    const defaultReason = manualBlock.reason || "No disponible para Asesoría General";
+    const isGem = manualBlock.serviceType === "gemologo";
+    const isAse = manualBlock.serviceType === "asesoria";
+    const defaultReason = isGem
+      ? "No disponible para Gemólogo"
+      : isAse
+      ? "No disponible para Asesoría General"
+      : "Bloqueado por administración";
     return {
       blocked: true,
-      reason: defaultReason,
+      reason: manualBlock.reason || defaultReason,
       blockId: manualBlock.id,
-      serviceType: "asesoria",
+      serviceType: manualBlock.serviceType || "all",
     };
   }
 
-  // 2. Revisar si ya existe una cita confirmada o pendiente en ese horario y sede
+  // 2. Revisar si ya existe una cita confirmada o pendiente en ese horario, sede y tipo de servicio
   const citas = getCitas();
   const booked = citas.find(
     (c) =>
       c.sedeId === sedeId &&
       c.date === dateStr &&
       c.time === timeStr &&
-      c.status !== "cancelada"
+      c.status !== "cancelada" &&
+      (serviceType === "all" || c.serviceType === serviceType || !c.serviceType)
   );
 
   if (booked) {
-    const bookedLabel = `Horario reservado (${booked.clientName || "Cliente"})`;
+    const bookedLabel =
+      booked.serviceType === "gemologo"
+        ? `Cita con Gemólogo reservada (${booked.clientName || "Cliente"})`
+        : `Horario reservado (${booked.clientName || "Cliente"})`;
     return {
       blocked: true,
       reason: bookedLabel,
       bookedCitaId: booked.id,
-      serviceType: "asesoria",
+      serviceType: booked.serviceType || "all",
     };
   }
 

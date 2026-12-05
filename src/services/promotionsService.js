@@ -141,14 +141,50 @@ export function validatePromotionCode(code, { subtotal = 0, shippingCost = 0, de
       matchingItems = cartItems.filter((i) => String(i.id) === String(promo.targetProductId));
     } else {
       matchingItems = cartItems.filter((i) => {
-        const cat = (i.category || "").toLowerCase();
+        const catList = Array.isArray(i.categories) ? i.categories.join(" ") : "";
+        const cat = `${i.category || ""} ${catList}`.toLowerCase();
         const name = (i.name || "").toLowerCase();
-        if (target === "gemas") return Boolean(i.isGemstone || cat === "gemas" || name.includes("moissanita") || name.includes("zafiro") || name.includes("gema"));
+        if (target === "gemas") {
+          return Boolean(
+            i.isGemstone ||
+            cat.includes("gema") ||
+            name.includes("moissanita") ||
+            name.includes("zafiro") ||
+            name.includes("rubi") ||
+            name.includes("rubí") ||
+            name.includes("esmeralda") ||
+            name.includes("diamante") ||
+            name.includes("topacio") ||
+            name.includes("aguamarina") ||
+            name.includes("amatista") ||
+            name.includes("gema")
+          );
+        }
         if (target === "anillos-compromiso") return cat.includes("compromiso") || name.includes("compromiso") || name.includes("solitario");
         if (target === "aros-boda") return cat.includes("boda") || cat.includes("matrimonio") || name.includes("boda") || name.includes("matrimonio");
         if (target === "alianzas") return cat.includes("alianza") || name.includes("alianza");
         if (target === "anillos-promesa") return cat.includes("promesa") || name.includes("promesa");
-        if (target === "joyeria") return cat.includes("joyeria") || cat.includes("accesorios") || cat.includes("collares") || cat.includes("pulseras") || name.includes("arete") || name.includes("collar") || name.includes("pulsera") || name.includes("dije");
+        if (target === "joyeria") {
+          return (
+            cat.includes("joyeria") ||
+            cat.includes("joyería") ||
+            cat.includes("accesorios") ||
+            cat.includes("collares") ||
+            cat.includes("cadenas") ||
+            cat.includes("pulseras") ||
+            cat.includes("aretes") ||
+            cat.includes("dijes") ||
+            cat.includes("plata") ||
+            name.includes("arete") ||
+            name.includes("collar") ||
+            name.includes("cadena") ||
+            name.includes("pulsera") ||
+            name.includes("esclava") ||
+            name.includes("tobillera") ||
+            name.includes("dije") ||
+            name.includes("juego")
+          );
+        }
         return cat.includes(target);
       });
     }

@@ -188,7 +188,7 @@ export function handleLocalApiFallback(rawPath, { method = "GET", body } = {}) {
         sede: isLima ? "lima-centro" : "miraflores",
         sede_id: isLima ? "lima-centro" : "miraflores",
         sedeLabel: isLima ? "Sede Lima Centro" : "Sede Miraflores",
-        phone: isLima ? "+51 927 357 217" : "+51 927 943 262",
+        phone: isLima ? "+51 927 943 262" : "+51 984 281 116",
       };
       writeJson(LOCAL_SESSION_KEY, branchUser);
       return { user: branchUser };

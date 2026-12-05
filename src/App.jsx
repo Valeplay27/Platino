@@ -21,6 +21,7 @@ import Nosotros from './pages/Nosotros'
 import Educacion from './pages/Educacion'
 import LibroReclamaciones from './pages/LibroReclamaciones'
 import GoogleReviewsToast from './components/GoogleReviewsToast'
+import PromoPopupModal from './components/PromoPopupModal'
 import CartDrawer from './components/CartDrawer'
 import AddToCartConfirmationModal from './components/AddToCartConfirmationModal'
 import { getStoredGemstones } from './services/gemstonesService'
@@ -292,6 +293,7 @@ function App() {
           onContinue={confirmAddToCart}
         />
         <GoogleReviewsToast />
+        <PromoPopupModal />
         <LuxuryNotification />
         </ApiDataBootstrap>
       </BrowserRouter>

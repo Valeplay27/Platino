@@ -169,6 +169,102 @@ export const deleteLaboratory = (labId) => {
 };
 
 /**
+ * Subcategorías de gemas por defecto (ordenadas alfabéticamente)
+ */
+export const DEFAULT_GEM_SUBCATEGORIES = [
+  "Aguamarina",
+  "Alejandrita",
+  "Amatista",
+  "Citrino",
+  "Diamante",
+  "Esmeralda",
+  "Granate",
+  "Moissanita",
+  "Ópalo",
+  "Peridoto",
+  "Rubí",
+  "Tanzanita",
+  "Topacio",
+  "Turmalina",
+  "Zafiro",
+];
+
+const sortSubcategoriesAlpha = (list) => {
+  const map = new Map();
+  (Array.isArray(list) ? list : []).forEach((item) => {
+    const label = String(item || "").trim();
+    if (!label) return;
+    const key = label.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    if (!map.has(key)) {
+      map.set(key, label);
+    }
+  });
+  return Array.from(map.values()).sort((a, b) =>
+    a.localeCompare(b, "es", { sensitivity: "base" })
+  );
+};
+
+/**
+ * Obtiene las subcategorías de gemas almacenadas (siempre en orden alfabético A-Z)
+ */
+export const getStoredGemSubcategories = () => {
+  const parsed = getRemoteData("gem_subcategories", DEFAULT_GEM_SUBCATEGORIES);
+  const base = Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_GEM_SUBCATEGORIES;
+  // Incluir también cualquier subcategoría asignada a gemas existentes
+  const fromGems = getStoredGemstones()
+    .map((g) => (g?.subcategory || "").trim())
+    .filter(Boolean);
+  return sortSubcategoriesAlpha([...base, ...fromGems]);
+};
+
+/**
+ * Guarda las subcategorías de gemas en el servidor y emite evento reactivo
+ */
+export const saveStoredGemSubcategories = (subcategories) => {
+  const sorted = sortSubcategoriesAlpha(subcategories);
+  setRemoteData("gem_subcategories", sorted, "platino_gem_subcategories_updated");
+  return sorted;
+};
+
+/**
+ * Crea una nueva subcategoría de gema y la ordena alfabéticamente
+ */
+export const addGemSubcategory = (rawLabel) => {
+  const label = String(rawLabel || "").trim();
+  if (!label) return null;
+  const current = getStoredGemSubcategories();
+  const updated = saveStoredGemSubcategories([...current, label]);
+  return updated.find(
+    (item) =>
+      item.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "") ===
+      label.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  ) || label;
+};
+
+/**
+ * Elimina una subcategoría de gema
+ */
+export const deleteGemSubcategory = (labelToRemove) => {
+  const targetKey = String(labelToRemove || "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  const parsed = getRemoteData("gem_subcategories", DEFAULT_GEM_SUBCATEGORIES);
+  const base = Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_GEM_SUBCATEGORIES;
+  const filtered = base.filter(
+    (item) =>
+      String(item || "")
+        .trim()
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "") !== targetKey
+  );
+  saveStoredGemSubcategories(filtered);
+  return true;
+};
+
+/**
  * Normaliza una gema garantizando campos de unidades y sincronización de stock
  */
 export const normalizeGemstone = (g) => {
@@ -337,25 +433,39 @@ export const toggleGemstoneStock = (id) => {
   return current[index].inStock;
 };
 
+const findGemstoneIndex = (list, itemOrId) => {
+  const idOrKey =
+    typeof itemOrId === "string"
+      ? itemOrId
+      : itemOrId?.cartItemId || itemOrId?.id || itemOrId?.certNumber || "";
+  const cleanId = String(idOrKey).replace(/^gem-/, "").trim();
+  const certTarget = typeof itemOrId === "object" && itemOrId?.certNumber ? String(itemOrId.certNumber).trim() : "";
+  const nameTarget = typeof itemOrId === "object" && itemOrId?.name ? String(itemOrId.name).trim().toLowerCase() : "";
+
+  let index = list.findIndex(
+    (g) =>
+      (cleanId && (String(g.id) === cleanId || String(g.id) === String(idOrKey))) ||
+      (idOrKey && `gem-${g.id || g.certNumber || ""}` === String(idOrKey)) ||
+      (g.certNumber && certTarget && String(g.certNumber).trim() === certTarget) ||
+      (g.certNumber && cleanId && String(g.certNumber).trim() === cleanId)
+  );
+
+  if (index === -1 && nameTarget) {
+    index = list.findIndex((g) => String(g.name || "").trim().toLowerCase() === nameTarget);
+  }
+  return index;
+};
+
 /**
  * Disminuye el stock de una gema cuando se realiza una compra
  */
 export const decrementGemstoneStock = (itemOrId, quantity = 1) => {
   const current = getStoredGemstones();
-  const idOrKey = typeof itemOrId === "string" ? itemOrId : (itemOrId.cartItemId || itemOrId.id || itemOrId.certNumber || "");
-  const cleanId = idOrKey.replace(/^gem-/, "");
-
-  const index = current.findIndex((g) =>
-    g.id === cleanId ||
-    g.id === idOrKey ||
-    `gem-${g.id || g.certNumber || ""}` === idOrKey ||
-    (g.certNumber && g.certNumber === (itemOrId.certNumber || cleanId))
-  );
-
+  const index = findGemstoneIndex(current, itemOrId);
   if (index === -1) return null;
 
   const currentUnits = Number(current[index].units || 0);
-  const qtyNum = Number(quantity || 1);
+  const qtyNum = Math.max(1, Number(quantity || 1));
   const newUnits = Math.max(0, currentUnits - qtyNum);
   const inStock = newUnits > 0;
 
@@ -363,6 +473,29 @@ export const decrementGemstoneStock = (itemOrId, quantity = 1) => {
     ...current[index],
     units: newUnits,
     inStock,
+    updatedAt: new Date().toISOString(),
+  });
+
+  saveStoredGemstones([...current]);
+  return current[index];
+};
+
+/**
+ * Restaura el stock de una gema cuando se cancela o elimina un pedido
+ */
+export const incrementGemstoneStock = (itemOrId, quantity = 1) => {
+  const current = getStoredGemstones();
+  const index = findGemstoneIndex(current, itemOrId);
+  if (index === -1) return null;
+
+  const currentUnits = Number(current[index].units || 0);
+  const qtyNum = Math.max(1, Number(quantity || 1));
+  const newUnits = currentUnits + qtyNum;
+
+  current[index] = normalizeGemstone({
+    ...current[index],
+    units: newUnits,
+    inStock: newUnits > 0,
     updatedAt: new Date().toISOString(),
   });
 

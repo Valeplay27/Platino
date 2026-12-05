@@ -1,16 +1,32 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   getStoredPromotions,
   addPromotion,
   deletePromotion,
   togglePromotionActive,
-  CATALOG_TARGETS
+  CATALOG_TARGETS,
+  DEFAULT_PROMOTIONS,
 } from "../services/promotionsService";
-import { products, formatPrice } from "../data/products";
+import {
+  getPromoPopupConfig,
+  savePromoPopupConfig,
+  DEFAULT_PROMO_POPUP,
+} from "../services/homeImagesService";
+import { loadRemoteData } from "../services/remoteData";
+import { uploadImageFile } from "../utils/imageUploadService";
+import { formatPrice } from "../data/products";
+import { getCatalogProducts } from "../services/catalogService";
+import PromoPopupModal from "./PromoPopupModal";
 
 export default function AdminPromotionsTab() {
   const [promotions, setPromotions] = useState(getStoredPromotions);
   const [feedback, setFeedback] = useState(null);
+
+  // Estado del Pop-up Promocional
+  const [popupConfig, setPopupConfig] = useState(() => getPromoPopupConfig());
+  const [isPopupPreviewOpen, setIsPopupPreviewOpen] = useState(false);
+  const [uploadingPopupImg, setUploadingPopupImg] = useState(false);
+  const popupFileInputRef = useRef(null);
 
   // Formulario de nueva promoción
   const [code, setCode] = useState("");
@@ -24,13 +40,67 @@ export default function AdminPromotionsTab() {
   const refreshList = () => setPromotions(getStoredPromotions());
 
   useEffect(() => {
+    const syncPopup = () => setPopupConfig(getPromoPopupConfig());
     window.addEventListener("platino_promotions_updated", refreshList);
-    return () => window.removeEventListener("platino_promotions_updated", refreshList);
+    window.addEventListener("promo_popup_updated", syncPopup);
+    loadRemoteData("promotions", DEFAULT_PROMOTIONS)
+      .then(() => refreshList())
+      .catch(() => {});
+    loadRemoteData("promo_popup", DEFAULT_PROMO_POPUP)
+      .then(() => syncPopup())
+      .catch(() => {});
+    return () => {
+      window.removeEventListener("platino_promotions_updated", refreshList);
+      window.removeEventListener("promo_popup_updated", syncPopup);
+    };
   }, []);
 
-  // Lista de productos ordenada para selector específico
+  const handleSavePopup = (e) => {
+    e.preventDefault();
+    const saved = savePromoPopupConfig(popupConfig);
+    setPopupConfig(saved);
+    setFeedback({
+      type: "success",
+      message: saved.active
+        ? "Pop-up promocional guardado y ACTIVADO en la tienda."
+        : "Pop-up promocional guardado (actualmente desactivado).",
+    });
+    setTimeout(() => setFeedback(null), 4000);
+  };
+
+  const handleTogglePopupActive = () => {
+    const next = savePromoPopupConfig({ ...popupConfig, active: !popupConfig.active });
+    setPopupConfig(next);
+    setFeedback({
+      type: "success",
+      message: next.active
+        ? "Pop-up promocional ACTIVADO para todos los visitantes."
+        : "Pop-up promocional OCULTADO de la tienda.",
+    });
+    setTimeout(() => setFeedback(null), 3500);
+  };
+
+  const handlePopupImageUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingPopupImg(true);
+    try {
+      const uploadedUrl = await uploadImageFile(file);
+      if (uploadedUrl) {
+        setPopupConfig((prev) => ({ ...prev, image: uploadedUrl }));
+      }
+    } catch (err) {
+      setFeedback({ type: "error", message: err?.message || "No se pudo subir la imagen." });
+      setTimeout(() => setFeedback(null), 4000);
+    } finally {
+      setUploadingPopupImg(false);
+      if (popupFileInputRef.current) popupFileInputRef.current.value = "";
+    }
+  };
+
+  // Lista de productos ordenada para selector específico (incluye productos creados en el dashboard)
   const catalogProducts = useMemo(() => {
-    return (products || []).filter((p) => p && p.name).sort((a, b) => a.name.localeCompare(b.name));
+    return (getCatalogProducts() || []).filter((p) => p && p.name).sort((a, b) => a.name.localeCompare(b.name));
   }, []);
 
   const handleCreatePromo = (e) => {
@@ -124,6 +194,300 @@ export default function AdminPromotionsTab() {
           <i className={`bi ${feedback.type === "success" ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill"}`}></i>
           <span>{feedback.message}</span>
         </div>
+      )}
+
+      {/* SECCIÓN POP-UP PROMOCIONAL EN LA TIENDA */}
+      <div
+        style={{
+          width: "100%",
+          background: "#ffffff",
+          borderRadius: "12px",
+          border: popupConfig.active ? "1.5px solid #137748" : "1px solid #e2e8f0",
+          padding: "24px",
+          marginBottom: "28px",
+          boxShadow: "0 2px 10px rgba(17, 59, 58, 0.06)",
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "12px",
+            marginBottom: "18px",
+            paddingBottom: "14px",
+            borderBottom: "1px solid #f1f5f9",
+          }}
+        >
+          <div>
+            <h3 style={{ fontSize: "17px", fontWeight: "700", color: "#113b3a", margin: "0 0 4px", display: "flex", alignItems: "center", gap: "8px" }}>
+              <i className="bi bi-window-stack" style={{ color: "#c5a059" }}></i>
+              Pop-up Promocional de la Tienda
+              <span
+                style={{
+                  fontSize: "11px",
+                  fontWeight: "700",
+                  padding: "3px 10px",
+                  borderRadius: "999px",
+                  background: popupConfig.active ? "#dcfce7" : "#f1f5f9",
+                  color: popupConfig.active ? "#166534" : "#64748b",
+                }}
+              >
+                {popupConfig.active ? "● ACTIVO EN LA WEB" : "○ DESACTIVADO"}
+              </span>
+            </h3>
+            <p style={{ margin: 0, fontSize: "13px", color: "#64748b" }}>
+              Muestra una ventana emergente promocional con imagen, mensaje y cupón copiable cuando los clientes ingresan a la web.
+            </p>
+          </div>
+
+          <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={() => setIsPopupPreviewOpen(true)}
+              style={{
+                padding: "9px 14px",
+                borderRadius: "8px",
+                border: "1px solid #cbd5e1",
+                background: "#f8fafc",
+                color: "#1e293b",
+                fontWeight: "600",
+                fontSize: "13px",
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+              }}
+            >
+              <i className="bi bi-eye"></i> Vista Previa
+            </button>
+
+            <button
+              type="button"
+              onClick={handleTogglePopupActive}
+              style={{
+                padding: "9px 16px",
+                borderRadius: "8px",
+                border: "none",
+                background: popupConfig.active ? "#991b1b" : "#113b3a",
+                color: "#ffffff",
+                fontWeight: "700",
+                fontSize: "13px",
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+              }}
+            >
+              <i className={`bi ${popupConfig.active ? "bi-eye-slash-fill" : "bi-check-circle-fill"}`}></i>
+              {popupConfig.active ? "Desactivar Pop-up" : "Activar Pop-up"}
+            </button>
+          </div>
+        </div>
+
+        <form onSubmit={handleSavePopup}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", gap: "16px", marginBottom: "16px" }}>
+            <div>
+              <label style={{ display: "block", fontSize: "12.5px", fontWeight: "700", color: "#334155", marginBottom: "6px" }}>
+                Etiqueta Superior (Badge)
+              </label>
+              <input
+                type="text"
+                value={popupConfig.badge}
+                onChange={(e) => setPopupConfig({ ...popupConfig, badge: e.target.value })}
+                placeholder="Ej. PROMOCIÓN EXCLUSIVA"
+                style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13.5px", boxSizing: "border-box" }}
+              />
+            </div>
+
+            <div>
+              <label style={{ display: "block", fontSize: "12.5px", fontWeight: "700", color: "#334155", marginBottom: "6px" }}>
+                Título de la Promoción *
+              </label>
+              <input
+                type="text"
+                value={popupConfig.title}
+                onChange={(e) => setPopupConfig({ ...popupConfig, title: e.target.value })}
+                placeholder="Ej. 15% OFF en Anillos de Compromiso"
+                required
+                style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13.5px", boxSizing: "border-box" }}
+              />
+            </div>
+
+            <div>
+              <label style={{ display: "block", fontSize: "12.5px", fontWeight: "700", color: "#334155", marginBottom: "6px" }}>
+                Código de Cupón (Opcional)
+              </label>
+              <div style={{ display: "flex", gap: "6px" }}>
+                <input
+                  type="text"
+                  value={popupConfig.couponCode}
+                  onChange={(e) => setPopupConfig({ ...popupConfig, couponCode: e.target.value.toUpperCase() })}
+                  placeholder="Ej. PLATINO15"
+                  style={{ flex: 1, padding: "10px 12px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13.5px", textTransform: "uppercase", boxSizing: "border-box" }}
+                />
+                {promotions.some((p) => p.active) && (
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        setPopupConfig({ ...popupConfig, couponCode: e.target.value });
+                      }
+                    }}
+                    title="Elegir cupón existente"
+                    style={{ padding: "10px 8px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "12.5px", background: "#f8fafc" }}
+                  >
+                    <option value="">Cupones...</option>
+                    {promotions
+                      .filter((p) => p.active)
+                      .map((p) => (
+                        <option key={p.id} value={p.code}>
+                          {p.code}
+                        </option>
+                      ))}
+                  </select>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div style={{ marginBottom: "16px" }}>
+            <label style={{ display: "block", fontSize: "12.5px", fontWeight: "700", color: "#334155", marginBottom: "6px" }}>
+              Mensaje / Descripción
+            </label>
+            <textarea
+              rows={2}
+              value={popupConfig.description}
+              onChange={(e) => setPopupConfig({ ...popupConfig, description: e.target.value })}
+              placeholder="Ej. Válido hasta fin de mes en compras online y en nuestras sedes de Lima Centro y Miraflores."
+              style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13.5px", resize: "vertical", boxSizing: "border-box" }}
+            />
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "16px", marginBottom: "16px" }}>
+            <div>
+              <label style={{ display: "block", fontSize: "12.5px", fontWeight: "700", color: "#334155", marginBottom: "6px" }}>
+                Texto del Botón
+              </label>
+              <input
+                type="text"
+                value={popupConfig.ctaText}
+                onChange={(e) => setPopupConfig({ ...popupConfig, ctaText: e.target.value })}
+                placeholder="Ej. Ver Promoción"
+                style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13.5px", boxSizing: "border-box" }}
+              />
+            </div>
+
+            <div>
+              <label style={{ display: "block", fontSize: "12.5px", fontWeight: "700", color: "#334155", marginBottom: "6px" }}>
+                Enlace del Botón
+              </label>
+              <input
+                type="text"
+                value={popupConfig.ctaLink}
+                onChange={(e) => setPopupConfig({ ...popupConfig, ctaLink: e.target.value })}
+                placeholder="/catalogo o https://wa.me/..."
+                style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13.5px", boxSizing: "border-box" }}
+              />
+            </div>
+
+            <div>
+              <label style={{ display: "block", fontSize: "12.5px", fontWeight: "700", color: "#334155", marginBottom: "6px" }}>
+                Demora al abrir (segundos)
+              </label>
+              <input
+                type="number"
+                min="0"
+                max="30"
+                value={popupConfig.delaySeconds}
+                onChange={(e) => setPopupConfig({ ...popupConfig, delaySeconds: Number(e.target.value) || 0 })}
+                style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13.5px", boxSizing: "border-box" }}
+              />
+            </div>
+
+            <div>
+              <label style={{ display: "block", fontSize: "12.5px", fontWeight: "700", color: "#334155", marginBottom: "6px" }}>
+                Imagen del Pop-up (Opcional)
+              </label>
+              <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                <input
+                  ref={popupFileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handlePopupImageUpload}
+                  style={{ display: "none" }}
+                />
+                <button
+                  type="button"
+                  onClick={() => popupFileInputRef.current?.click()}
+                  disabled={uploadingPopupImg}
+                  style={{
+                    flex: 1,
+                    padding: "10px 12px",
+                    borderRadius: "8px",
+                    border: "1px dashed #94a3b8",
+                    background: "#f8fafc",
+                    color: "#334155",
+                    fontSize: "13px",
+                    fontWeight: "600",
+                    cursor: "pointer",
+                  }}
+                >
+                  <i className="bi bi-image"></i>{" "}
+                  {uploadingPopupImg ? "Subiendo..." : popupConfig.image ? "Cambiar Imagen" : "Subir Imagen"}
+                </button>
+                {popupConfig.image && (
+                  <button
+                    type="button"
+                    onClick={() => setPopupConfig({ ...popupConfig, image: "" })}
+                    title="Quitar imagen"
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: "8px",
+                      border: "1px solid #fecaca",
+                      background: "#fef2f2",
+                      color: "#b91c1c",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <i className="bi bi-trash"></i>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
+            <button
+              type="submit"
+              style={{
+                padding: "11px 22px",
+                borderRadius: "8px",
+                border: "none",
+                background: "#113b3a",
+                color: "#ffffff",
+                fontWeight: "700",
+                fontSize: "13.5px",
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "8px",
+              }}
+            >
+              <i className="bi bi-save2-fill"></i>
+              Guardar Configuración del Pop-up
+            </button>
+          </div>
+        </form>
+      </div>
+
+      {isPopupPreviewOpen && (
+        <PromoPopupModal
+          previewConfig={{ ...popupConfig, active: true }}
+          onClosePreview={() => setIsPopupPreviewOpen(false)}
+        />
       )}
 
       {/* Formulario de Creación de Cupón */}

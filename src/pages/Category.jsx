@@ -31,6 +31,7 @@ const ESTILO_LABELS = {
   "sin-pedreria": "Sin Pedrería",
   "con-textura": "Con Textura",
   "gemas-naturales": "Gemas Naturales",
+  "churumbela": "Churumbela",
 };
 
 const METAL_LABELS = {
@@ -133,6 +134,7 @@ const SUBCAT_PROMESA_PILL_OPTIONS = [
 
 const ESTILO_PROMESA_PILL_OPTIONS = [
   { value: "solitario", label: "Solitarios" },
+  { value: "churumbela", label: "Churumbela" },
   { value: "pedreria-lateral", label: "Con Pedrería Lateral" },
   { value: "vintage", label: "Vintage" },
   { value: "gemas-naturales", label: "Con Gemas Naturales" },
@@ -948,6 +950,15 @@ function Category({ addToCart }) {
             pName.includes("esmeralda") ||
             pName.includes("zafiro") ||
             p.id === "anillo-promesa-esmeralda"
+          );
+        }
+        if (targetEstilo === "churumbela" || targetEstilo === "churumbelas") {
+          return (
+            pStyle === "churumbela" ||
+            pStyle === "churumbelas" ||
+            pName.includes("churumbela") ||
+            pBadge.includes("churumbela") ||
+            pDesc.includes("churumbela")
           );
         }
         if (targetEstilo === "clasicos" || targetEstilo === "clasico") {

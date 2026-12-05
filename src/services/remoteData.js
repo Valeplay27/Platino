@@ -18,6 +18,7 @@ const NAMESPACE_EVENTS = {
   home_images: "home_images_updated",
   announcement: "announcement_updated",
   announcement_active: "announcement_updated",
+  promo_popup: "promo_popup_updated",
   appointments: "citas_updated",
   blocked_slots: "citas_updated",
   orders: "orders_updated",
@@ -26,6 +27,11 @@ const NAMESPACE_EVENTS = {
   nosotros: "platino_nosotros_updated",
   gemstones: "gemstones_updated",
   laboratories: "gemstones_updated",
+  gem_subcategories: "platino_gem_subcategories_updated",
+  care_clients: "platino_care_clients_updated",
+  care_config: "platino_care_updated",
+  shipping_config: "platino_shipping_updated",
+  promotions: "platino_promotions_updated",
   favorites: "platino_favorites_updated",
 };
 
